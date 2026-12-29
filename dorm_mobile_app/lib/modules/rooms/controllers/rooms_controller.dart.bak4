@@ -1,0 +1,274 @@
+import 'package:dio/dio.dart';
+import 'package:get/get.dart';
+
+import '../../../core/network/api_client.dart';
+
+class RoomsController extends GetxController {
+  final ApiClient api;
+
+  RoomsController({required this.api});
+
+  final isLoading = false.obs;
+  final isLoadingBeds = false.obs;
+  final isUpdatingBed = false.obs;
+
+  final error = RxnString();
+
+  final statusFilter = 'ALL'.obs;
+
+  final rooms = RxList<Map<String, dynamic>>();
+  final beds = RxList<Map<String, dynamic>>();
+
+  @override
+  void onInit() {
+    super.onInit();
+    loadRooms();
+  }
+
+  // =========================
+  // LOAD ROOMS AND BEDS
+  // =========================
+
+  Future<void> loadRooms() async {
+    isLoading.value = true;
+    error.value = null;
+
+    try {
+      final response = await api.dio.get('/dormitory/rooms');
+
+      final rows = _extractList(response.data);
+
+      rooms.assignAll(rows.map(_normalizeRoom).toList());
+
+      // Load beds after rooms are loaded.
+      await loadBeds();
+    } on DioException catch (e) {
+      error.value = _errorMessage(e, 'Failed to load rooms');
+    } catch (e) {
+      error.value = e.toString();
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> loadBeds() async {
+    isLoadingBeds.value = true;
+
+    try {
+      final response = await api.dio.get('/dormitory/availability');
+
+      final data = response.data;
+
+      List<dynamic> bedRows = [];
+
+      if (data is Map) {
+        if (data['beds'] is List) {
+          bedRows = data['beds'] as List;
+        } else if (data['data'] is Map && data['data']['beds'] is List) {
+          bedRows = data['data']['beds'] as List;
+        }
+      } else if (data is List) {
+        bedRows = data;
+      }
+
+      beds.assignAll(
+        bedRows
+            .whereType<Map>()
+            .map((item) => _normalizeBed(Map<String, dynamic>.from(item)))
+            .toList(),
+      );
+    } on DioException catch (e) {
+      error.value = _errorMessage(e, 'Failed to load beds');
+    } catch (e) {
+      error.value = e.toString();
+    } finally {
+      isLoadingBeds.value = false;
+    }
+  }
+
+  // =========================
+  // CREATE ROOM
+  // =========================
+
+  Future<bool> createRoom({
+    required String floorId,
+    required String roomNumber,
+    required int capacity,
+    String roomType = 'Standard',
+  }) async {
+    error.value = null;
+
+    try {
+      await api.dio.post(
+        '/dormitory/rooms',
+        data: {
+          'floorId': floorId.trim(),
+          'roomNumber': roomNumber.trim(),
+          'capacity': capacity,
+          'roomType': roomType,
+        },
+      );
+
+      await loadRooms();
+
+      return true;
+    } on DioException catch (e) {
+      error.value = _errorMessage(e, 'Failed to create room');
+      return false;
+    } catch (e) {
+      error.value = e.toString();
+      return false;
+    }
+  }
+
+  // =========================
+  // UPDATE BED STATUS
+  // =========================
+
+  Future<bool> updateBedStatus(String bedId, String status) async {
+    if (bedId.trim().isEmpty) {
+      error.value = 'Bed ID is missing';
+      return false;
+    }
+
+    const allowedStatuses = [
+      'AVAILABLE',
+      'OCCUPIED',
+      'MAINTENANCE',
+      'RESERVED',
+    ];
+
+    if (!allowedStatuses.contains(status.toUpperCase())) {
+      error.value = 'Invalid bed status';
+      return false;
+    }
+
+    error.value = null;
+    isUpdatingBed.value = true;
+
+    try {
+      await api.dio.patch(
+        '/dormitory/beds/${bedId.trim()}/status',
+        data: {'status': status.toUpperCase()},
+      );
+
+      // Refresh both rooms and beds to update occupancy and status.
+      await loadRooms();
+
+      return true;
+    } on DioException catch (e) {
+      error.value = _errorMessage(e, 'Failed to update bed status');
+      return false;
+    } catch (e) {
+      error.value = e.toString();
+      return false;
+    } finally {
+      isUpdatingBed.value = false;
+    }
+  }
+
+  // =========================
+  // FILTER ROOMS
+  // =========================
+
+  List<Map<String, dynamic>> get filteredRooms {
+    if (statusFilter.value == 'ALL') {
+      return rooms.toList();
+    }
+
+    return rooms.where((room) {
+      final status = (room['status'] ?? '').toString().toUpperCase();
+
+      return status == statusFilter.value;
+    }).toList();
+  }
+
+  // =========================
+  // NORMALIZE ROOM RESPONSE
+  // =========================
+
+  Map<String, dynamic> _normalizeRoom(Map<String, dynamic> raw) {
+    return {
+      'id': (raw['id'] ?? '').toString(),
+      'room_number':
+          (raw['room_number'] ?? raw['roomNumber'] ?? raw['number'] ?? '')
+              .toString(),
+      'building':
+          (raw['building_name'] ??
+                  raw['building_code'] ??
+                  raw['building_id'] ??
+                  '')
+              .toString(),
+      'building_id': (raw['building_id'] ?? '').toString(),
+      'floor_id': (raw['floor_id'] ?? '').toString(),
+      'floor_number': _toInt(raw['floor_number'], 0),
+      'room_type': (raw['room_type'] ?? raw['roomType'] ?? 'Standard')
+          .toString(),
+      'capacity': _toInt(raw['capacity'] ?? raw['total_beds'], 0),
+      'occupied_beds': _toInt(raw['occupied_beds'] ?? raw['occupiedBeds'], 0),
+      'total_beds': _toInt(raw['total_beds'], 0),
+      'status': (raw['status'] ?? 'AVAILABLE').toString().toUpperCase(),
+    };
+  }
+
+  // =========================
+  // NORMALIZE BED RESPONSE
+  // =========================
+
+  Map<String, dynamic> _normalizeBed(Map<String, dynamic> raw) {
+    return {
+      'id': (raw['id'] ?? '').toString(),
+      'bed_number': (raw['bed_number'] ?? raw['bedNumber'] ?? '').toString(),
+      'room_id': (raw['room_id'] ?? raw['roomId'] ?? '').toString(),
+      'room_number': (raw['room_number'] ?? raw['roomNumber'] ?? '').toString(),
+      'building_name': (raw['building_name'] ?? raw['buildingName'] ?? '')
+          .toString(),
+      'status': (raw['status'] ?? 'AVAILABLE').toString().toUpperCase(),
+    };
+  }
+
+  // =========================
+  // RESPONSE HELPERS
+  // =========================
+
+  List<dynamic> _extractList(dynamic data) {
+    if (data is List) {
+      return data;
+    }
+
+    if (data is Map) {
+      if (data['items'] is List) {
+        return data['items'] as List;
+      }
+
+      if (data['data'] is List) {
+        return data['data'] as List;
+      }
+    }
+
+    return [];
+  }
+
+  int _toInt(dynamic value, int fallback) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+
+    return int.tryParse(value?.toString() ?? '') ?? fallback;
+  }
+
+  String _errorMessage(DioException exception, String fallback) {
+    final body = exception.response?.data;
+
+    if (body is Map && body['message'] != null) {
+      final message = body['message'];
+
+      if (message is List) {
+        return message.join(', ');
+      }
+
+      return message.toString();
+    }
+
+    return exception.message ?? fallback;
+  }
+}

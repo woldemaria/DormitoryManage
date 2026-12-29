@@ -1,0 +1,161 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../controllers/attendance_controller.dart';
+
+class AttendanceView extends StatelessWidget {
+  final AttendanceController controller;
+
+  const AttendanceView({super.key, required this.controller});
+
+  Future<void> _openCheckInDialog(BuildContext context) async {
+    final studentCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    String status = 'PRESENT';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Log Attendance'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: studentCtrl,
+                decoration: const InputDecoration(labelText: 'Student ID'),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: status,
+                decoration: const InputDecoration(labelText: 'Status'),
+                items: const [
+                  DropdownMenuItem(value: 'PRESENT', child: Text('Present')),
+                  DropdownMenuItem(value: 'LATE', child: Text('Late')),
+                  DropdownMenuItem(value: 'ABSENT', child: Text('Absent')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => status = v);
+                },
+              ),
+              TextField(
+                controller: notesCtrl,
+                decoration: const InputDecoration(labelText: 'Notes (Optional)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || studentCtrl.text.trim().isEmpty) return;
+
+    final ok = await controller.recordCheckIn(
+      studentId: studentCtrl.text,
+      status: status,
+      notes: notesCtrl.text,
+    );
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Attendance recorded'
+              : (controller.error.value ?? 'Failed to log attendance'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Attendance'),
+        actions: [
+          IconButton(
+            onPressed: controller.loadAttendance,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openCheckInDialog(context),
+        icon: const Icon(Icons.how_to_reg),
+        label: const Text('Log Check-In'),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+            child: Obx(
+              () => Wrap(
+                spacing: 8,
+                children: [
+                  for (final f in const ['ALL', 'PRESENT', 'LATE', 'ABSENT'])
+                    ChoiceChip(
+                      label: Text(f),
+                      selected: controller.statusFilter.value == f,
+                      onSelected: (_) => controller.statusFilter.value = f,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Obx(() {
+              if (controller.isLoading.value) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (controller.error.value != null && controller.records.isEmpty) {
+                return Center(child: Text(controller.error.value!));
+              }
+              final items = controller.filteredRecords;
+              if (items.isEmpty) {
+                return const Center(child: Text('No attendance records'));
+              }
+              return RefreshIndicator(
+                onRefresh: controller.loadAttendance,
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final row = items[i] as Map;
+                    final studentId = (row['student_id'] ?? '').toString();
+                    final name = (row['student_name'] ?? '').toString();
+                    final status = (row['status'] ?? 'PRESENT').toString();
+                    final ts = (row['timestamp'] ?? '').toString();
+                    final notes = (row['notes'] ?? '').toString();
+
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.fact_check_outlined),
+                        title: Text(
+                          name.isEmpty ? 'Student: $studentId' : '$name ($studentId)',
+                        ),
+                        subtitle: Text(
+                          '$status${ts.isEmpty ? '' : ' • $ts'}${notes.isEmpty ? '' : ' • $notes'}',
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}

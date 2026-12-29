@@ -1,0 +1,152 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { DB_CLIENT } from '../prisma/prisma.module.js';
+import { runInTx, runSql } from '../prisma/db-queries.js';
+import { CreateSessionDto } from './dto/create-session.dto.js';
+import { RecordAttendanceDto } from './dto/record-attendance.dto.js';
+
+@Injectable()
+export class AttendanceService {
+  constructor(@Inject(DB_CLIENT) private readonly db: unknown) {}
+
+  async createSession(dto: CreateSessionDto, userId: string) {
+    void this.db;
+    const raw = dto as unknown as Record<string, unknown>;
+    const buildingId = (raw['buildingId'] ?? raw['building_id'] ?? null) as string | null;
+    const sessionDate = (raw['sessionDate'] ?? raw['session_date'] ?? new Date().toISOString().slice(0, 10)) as string;
+    const sessionType = (raw['sessionType'] ?? raw['session_type'] ?? 'NIGHT_CHECK') as string;
+
+    const rows = await runSql(
+      `INSERT INTO attendance_sessions (building_id, session_date, session_type, created_by)
+       VALUES ($1, $2::date, $3, $4)
+       RETURNING id, building_id, session_date, session_type, created_by, created_at`,
+      [buildingId, sessionDate, sessionType, userId],
+    );
+    return rows[0];
+  }
+
+  async record(dto: RecordAttendanceDto, userId: string) {
+    const raw = dto as unknown as Record<string, unknown>;
+    const sessionId = String(raw['sessionId'] ?? raw['session_id'] ?? '');
+    const studentId = String(raw['studentId'] ?? raw['student_id'] ?? '');
+    const status = String(raw['status'] ?? 'PRESENT').toUpperCase();
+    const notes = (raw['notes'] ?? null) as string | null;
+
+    const sessionRows = await runSql(
+      `SELECT id FROM attendance_sessions WHERE id = $1 LIMIT 1`,
+      [sessionId],
+    );
+    if (!sessionRows[0]) {
+      throw new NotFoundException('Attendance session not found');
+    }
+
+    const existing = await runSql(
+      `SELECT id FROM attendance_records WHERE session_id = $1 AND student_id = $2 LIMIT 1`,
+      [sessionId, studentId],
+    );
+
+    if (existing[0]) {
+      const updated = await runSql(
+        `UPDATE attendance_records
+         SET status = $1, notes = $2, recorded_by = $3
+         WHERE id = $4
+         RETURNING id, session_id, student_id, status, notes, recorded_by`,
+        [status, notes, userId, existing[0]['id']],
+      );
+      return updated[0];
+    }
+
+    const inserted = await runSql(
+      `INSERT INTO attendance_records (session_id, student_id, status, notes, recorded_by)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, session_id, student_id, status, notes, recorded_by`,
+      [sessionId, studentId, status, notes, userId],
+    );
+    return inserted[0];
+  }
+
+  async detectAbsents(sessionId: string) {
+    return runInTx(async (txRun) => {
+      const sessionRows = await txRun(
+        `SELECT id, building_id FROM attendance_sessions WHERE id = $1 LIMIT 1`,
+        [sessionId],
+      );
+      const session = sessionRows[0];
+      if (!session) {
+        throw new NotFoundException('Attendance session not found');
+      }
+
+      const buildingId = session['building_id'] as string | null;
+
+      const missingStudents = await txRun(
+        `SELECT DISTINCT a.student_id
+         FROM allocations a
+         INNER JOIN beds bd ON bd.id = a.bed_id
+         INNER JOIN rooms r ON r.id = bd.room_id
+         INNER JOIN floors f ON f.id = r.floor_id
+         WHERE a.status = 'ACTIVE'
+           AND ($1::uuid IS NULL OR f.building_id = $1::uuid)
+           AND NOT EXISTS (
+             SELECT 1 FROM attendance_records ar
+             WHERE ar.session_id = $2 AND ar.student_id = a.student_id
+           )`,
+        [buildingId, sessionId],
+      );
+
+      let markedAbsent = 0;
+      for (const row of missingStudents) {
+        await txRun(
+          `INSERT INTO attendance_records (session_id, student_id, status, notes)
+           VALUES ($1, $2, 'ABSENT', 'Auto-detected absent')`,
+          [sessionId, row['student_id']],
+        );
+        markedAbsent += 1;
+      }
+
+      return {
+        sessionId,
+        markedAbsent,
+      };
+    });
+  }
+
+  async report(sessionId?: string) {
+    const params: unknown[] = [];
+    const whereClause = sessionId ? `WHERE ar.session_id = $1` : '';
+    if (sessionId) params.push(sessionId);
+
+    const summaryRows = await runSql(
+      `SELECT
+         COUNT(*)::int AS total_records,
+         COUNT(*) FILTER (WHERE ar.status = 'PRESENT')::int AS present_count,
+         COUNT(*) FILTER (WHERE ar.status = 'ABSENT')::int AS absent_count,
+         COUNT(*) FILTER (WHERE ar.status = 'EXCUSED')::int AS excused_count,
+         COUNT(*) FILTER (WHERE ar.status = 'LATE')::int AS late_count
+       FROM attendance_records ar
+       ${whereClause}`,
+      params,
+    );
+
+    const records = await runSql(
+      `SELECT ar.id, ar.session_id, ar.student_id, ar.status, ar.notes,
+              s.student_id, s.full_name,
+              a_sess.session_date, a_sess.session_type
+       FROM attendance_records ar
+       LEFT JOIN students s ON s.id = ar.student_id
+       LEFT JOIN attendance_sessions a_sess ON a_sess.id = ar.session_id
+       ${whereClause}
+       ORDER BY a_sess.session_date DESC NULLS LAST, s.full_name ASC NULLS LAST`,
+      params,
+    );
+
+    const s = summaryRows[0] ?? {};
+    return {
+      sessionId: sessionId ?? null,
+      totalRecords: Number(s['total_records'] ?? 0),
+      present: Number(s['present_count'] ?? 0),
+      absent: Number(s['absent_count'] ?? 0),
+      excused: Number(s['excused_count'] ?? 0),
+      late: Number(s['late_count'] ?? 0),
+      records,
+    };
+  }
+}

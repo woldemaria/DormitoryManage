@@ -1,0 +1,188 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../controllers/rooms_controller.dart';
+
+class RoomsView extends StatelessWidget {
+  final RoomsController controller;
+
+  const RoomsView({super.key, required this.controller});
+
+  Future<void> _openCreateDialog(BuildContext context) async {
+    final buildingCtrl = TextEditingController();
+    final numberCtrl = TextEditingController();
+    final capCtrl = TextEditingController(text: '4');
+    String roomType = 'Standard';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Add Room'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: buildingCtrl,
+                  decoration: const InputDecoration(labelText: 'Building ID / Code'),
+                ),
+                TextField(
+                  controller: numberCtrl,
+                  decoration: const InputDecoration(labelText: 'Room Number (e.g. 101)'),
+                ),
+                TextField(
+                  controller: capCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Bed Capacity'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: roomType,
+                  decoration: const InputDecoration(labelText: 'Room Type'),
+                  items: const [
+                    DropdownMenuItem(value: 'Single', child: Text('Single')),
+                    DropdownMenuItem(value: 'Standard', child: Text('Standard')),
+                    DropdownMenuItem(value: 'Suite', child: Text('Suite')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => roomType = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true) return;
+    if (buildingCtrl.text.trim().isEmpty || numberCtrl.text.trim().isEmpty) return;
+
+    final ok = await controller.createRoom(
+      buildingId: buildingCtrl.text,
+      roomNumber: numberCtrl.text,
+      capacity: int.tryParse(capCtrl.text.trim()) ?? 2,
+      roomType: roomType,
+    );
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok ? 'Room created' : (controller.error.value ?? 'Failed to create room'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Room & Bed Management'),
+        actions: [
+          IconButton(
+            onPressed: controller.loadRooms,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openCreateDialog(context),
+        icon: const Icon(Icons.meeting_room),
+        label: const Text('Add Room'),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+            child: Obx(
+              () => Wrap(
+                spacing: 8,
+                children: [
+                  for (final f in const ['ALL', 'AVAILABLE', 'FULL', 'MAINTENANCE'])
+                    ChoiceChip(
+                      label: Text(f),
+                      selected: controller.statusFilter.value == f,
+                      onSelected: (_) => controller.statusFilter.value = f,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Obx(() {
+              if (controller.isLoading.value) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (controller.error.value != null && controller.rooms.isEmpty) {
+                return Center(child: Text(controller.error.value!));
+              }
+              final items = controller.filteredRooms;
+              if (items.isEmpty) {
+                return const Center(child: Text('No rooms found'));
+              }
+              return RefreshIndicator(
+                onRefresh: controller.loadRooms,
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final row = items[i] as Map;
+                    final id = (row['id'] ?? '').toString();
+                    final number = (row['room_number'] ?? '').toString();
+                    final building = (row['building'] ?? '').toString();
+                    final type = (row['room_type'] ?? '').toString();
+                    final cap = (row['capacity'] as int?) ?? 0;
+                    final occ = (row['occupied_beds'] as int?) ?? 0;
+                    final status = (row['status'] ?? 'AVAILABLE').toString();
+
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.bed),
+                        title: Text('Room $number • $type'),
+                        subtitle: Text(
+                          '${building.isEmpty ? 'Block' : building} • $occ/$cap beds • $status',
+                        ),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (nextStatus) async {
+                            final ok = await controller.updateBedStatus(id, nextStatus);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ok
+                                      ? 'Status updated to $nextStatus'
+                                      : (controller.error.value ?? 'Update failed'),
+                                ),
+                              ),
+                            );
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'AVAILABLE', child: Text('Mark AVAILABLE')),
+                            PopupMenuItem(value: 'MAINTENANCE', child: Text('Mark MAINTENANCE')),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}

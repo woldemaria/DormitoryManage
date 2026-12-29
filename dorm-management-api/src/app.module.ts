@@ -1,0 +1,37 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { PrismaModule } from './prisma/prisma.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { DepartmentsModule } from './departments/departments.module.js';
+import { StudentsModule } from './students/students.module.js';
+import { DormitoryModule } from './dormitory/dormitory.module.js';
+import { AllocationsModule } from './allocations/allocations.module.js';
+import { AttendanceModule } from './attendance/attendance.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { LeavesModule } from './leaves/leaves.module.js';
+import { ClearanceModule } from './clearance/clearance.module.js';
+import { MaintenanceModule } from './maintenance/maintenance.module.js';
+import { ComplaintsModule } from './complaints/complaints.module.js';
+import { ReportsModule } from './reports/reports.module.js';
+import { SettingsModule } from './settings/settings.module.js';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    PrismaModule,
+    AuthModule,
+    DepartmentsModule,
+    StudentsModule,
+    DormitoryModule,
+    AllocationsModule,
+    AttendanceModule,
+    NotificationsModule,
+    LeavesModule,
+    ClearanceModule,
+    MaintenanceModule,
+    ComplaintsModule,
+    ReportsModule,
+    SettingsModule,
+  ],
+})
+export class AppModule {}

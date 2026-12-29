@@ -1,0 +1,15 @@
+import { IsDateString, IsIn } from 'class-validator';
+
+export class CreateSessionDto {
+  @IsIn(['MORNING', 'EVENING', 'NIGHT'])
+  type!: 'MORNING' | 'EVENING' | 'NIGHT';
+
+  @IsDateString()
+  sessionDate!: string;
+
+  @IsDateString()
+  startTime!: string;
+
+  @IsDateString()
+  endTime!: string;
+}

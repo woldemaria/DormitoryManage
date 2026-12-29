@@ -1,0 +1,140 @@
+import 'package:dio/dio.dart';
+import 'package:get/get.dart';
+import '../../../core/network/api_client.dart';
+
+class RoomsController extends GetxController {
+  final ApiClient api;
+  RoomsController({required this.api});
+
+  final isLoading = false.obs;
+  final error = RxnString();
+  final statusFilter = 'ALL'.obs;
+  final rooms = RxList<dynamic>();
+  final beds = RxList<dynamic>();
+
+  @override
+  void onInit() {
+    super.onInit();
+    loadRooms();
+  }
+
+  Future<void> loadRooms() async {
+    isLoading.value = true;
+    error.value = null;
+    try {
+      final res = await api.dio.get('/dormitory/rooms');
+      final data = res.data;
+      final rows = <Map<String, dynamic>>[];
+
+      if (data is List) {
+        for (final item in data) {
+          if (item is Map) {
+            rows.add(_normalizeRoom(Map<String, dynamic>.from(item)));
+          }
+        }
+      } else if (data is Map && data['items'] is List) {
+        for (final item in (data['items'] as List)) {
+          if (item is Map) {
+            rows.add(_normalizeRoom(Map<String, dynamic>.from(item)));
+          }
+        }
+      }
+
+      rooms.assignAll(rows);
+      await loadBeds();
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      error.value = body is Map && body['message'] != null
+          ? body['message'].toString()
+          : (e.message ?? 'Failed to load rooms');
+    } catch (e) {
+      error.value = e.toString();
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> loadBeds() async {
+    try {
+      final res = await api.dio.get('/dormitory/availability');
+      final data = res.data;
+      final rows = data is Map && data['beds'] is List
+          ? (data['beds'] as List)
+          : <dynamic>[];
+      beds.assignAll(rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+    } on DioException catch (e) {
+      error.value = e.response?.data is Map
+          ? (e.response?.data['message']?.toString() ?? 'Failed to load beds')
+          : (e.message ?? 'Failed to load beds');
+    }
+  }
+
+  Future<bool> createRoom({
+    required String floorId,
+    required String roomNumber,
+    required int capacity,
+    String roomType = 'Standard',
+  }) async {
+    error.value = null;
+    try {
+      await api.dio.post(
+        '/dormitory/rooms',
+        data: {
+          'floorId': floorId.trim(),
+          'roomNumber': roomNumber.trim(),
+          'capacity': capacity,
+          'roomType': roomType,
+        },
+      );
+      await loadRooms();
+      return true;
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      error.value = body is Map && body['message'] != null
+          ? body['message'].toString()
+          : (e.message ?? 'Failed to create room');
+      return false;
+    }
+  }
+
+  Future<bool> updateBedStatus(String roomId, String status) async {
+    error.value = null;
+    try {
+      await api.dio.patch(
+        '/dormitory/beds/$roomId/status',
+        data: {'status': status},
+      );
+      await loadRooms();
+      return true;
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      error.value = body is Map && body['message'] != null
+          ? body['message'].toString()
+          : (e.message ?? 'Failed to update room status');
+      return false;
+    }
+  }
+
+  List<dynamic> get filteredRooms {
+    if (statusFilter.value == 'ALL') return rooms;
+    return rooms.where((item) {
+      final row = item as Map;
+      return (row['status'] ?? '').toString().toUpperCase() == statusFilter.value;
+    }).toList();
+  }
+
+  Map<String, dynamic> _normalizeRoom(Map<String, dynamic> raw) {
+    int toInt(dynamic v, int fallback) =>
+        v is int ? v : int.tryParse(v?.toString() ?? '') ?? fallback;
+
+    return <String, dynamic>{
+      'id': (raw['id'] ?? raw['room_number'] ?? '').toString(),
+      'room_number': (raw['room_number'] ?? raw['roomNumber'] ?? raw['number'] ?? '').toString(),
+      'building': (raw['building_name'] ?? raw['building_code'] ?? raw['building_id'] ?? '').toString(),
+      'room_type': (raw['room_type'] ?? raw['roomType'] ?? 'Standard').toString(),
+      'capacity': toInt(raw['capacity'] ?? raw['total_beds'], 2),
+      'occupied_beds': toInt(raw['occupied_beds'] ?? raw['occupiedBeds'], 0),
+      'status': (raw['status'] ?? 'AVAILABLE').toString().toUpperCase(),
+    };
+  }
+}
