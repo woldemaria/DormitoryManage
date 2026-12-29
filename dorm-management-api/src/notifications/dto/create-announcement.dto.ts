@@ -5,9 +5,23 @@ export class CreateAnnouncementDto {
   @MinLength(3)
   title!: string;
 
+  @IsOptional()
   @IsString()
   @MinLength(5)
-  content!: string;
+  content?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  body?: string;
+
+  @IsOptional()
+  @IsString()
+  audience?: string;
+
+  @IsOptional()
+  @IsString()
+  priority?: string;
 
   @IsOptional()
   @IsBoolean()

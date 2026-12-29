@@ -20,10 +20,11 @@ export class ComplaintsController {
     return this.service.create(dto);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR')
   @Get()
-  list(@Req() req: { user: { role: UserRole } }) {
-    return this.service.list(req.user.role);
+  list(@Req() req: { user: { userId?: string; sub?: string; id?: string; role: UserRole } }) {
+    const userId = req.user?.userId ?? req.user?.sub ?? req.user?.id;
+    return this.service.list(userId, req.user?.role);
   }
 
   @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')

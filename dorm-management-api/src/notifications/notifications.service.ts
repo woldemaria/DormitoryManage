@@ -1,4 +1,9 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runSql } from '../prisma/db-queries.js';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto.js';
@@ -13,6 +18,10 @@ export class NotificationsService {
     const title = String(raw['title'] ?? raw['subject'] ?? '');
     const body = String(raw['body'] ?? raw['message'] ?? raw['content'] ?? '');
     const targetRole = (raw['targetRole'] ?? raw['target_role'] ?? null) as string | null;
+
+    if (!title || !body) {
+      throw new BadRequestException('title and body are required');
+    }
 
     const rows = await runSql(
       `INSERT INTO announcements (title, body, target_role, created_by)

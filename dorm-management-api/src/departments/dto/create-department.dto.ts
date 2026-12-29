@@ -1,4 +1,4 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class CreateDepartmentDto {
   @IsString()
@@ -10,4 +10,9 @@ export class CreateDepartmentDto {
   @MinLength(2)
   @MaxLength(120)
   name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  faculty?: string;
 }

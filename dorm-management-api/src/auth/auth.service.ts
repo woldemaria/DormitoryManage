@@ -33,7 +33,55 @@ export class AuthService {
 
     const tokens = await this.issueTokens({ sub: user.id, email: user.email, role: user.role });
     await this.saveRefreshTokenHash(user.id, tokens.refreshToken);
-    return tokens;
+    return {
+      ...tokens,
+      user: { id: user.id, email: user.email, role: user.role },
+    };
+  }
+
+  async getMe(userId: string) {
+    const rows = (await runSql(
+      `SELECT u.id, u.email, u.is_active, r.name AS role,
+              s.id AS student_id, s.student_id, s.full_name,
+              s.department_id, d.name AS department,
+              s.academic_year_id, s.year_of_study, s.gender, s.photo_url
+       FROM users u
+       LEFT JOIN roles r ON r.id = u.role_id
+       LEFT JOIN students s ON s.user_id = u.id
+       LEFT JOIN departments d ON d.id = s.department_id
+       WHERE u.id = $1
+       LIMIT 1`,
+      [userId],
+    )) as Array<Record<string, unknown>>;
+
+    const row = rows[0];
+    if (!row) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    return {
+      id: String(row['id']),
+      email: String(row['email']),
+      isActive: Boolean(row['is_active']),
+      role: String(row['role'] ?? 'STUDENT'),
+      student: row['student_id']
+        ? {
+            id: String(row['student_id']),
+            studentId: String(row['student_id']),
+            fullName: String(row['full_name'] ?? ''),
+            departmentId: row['department_id']
+              ? String(row['department_id'])
+              : null,
+            department: row['department'] ? String(row['department']) : null,
+            academicYearId: row['academic_year_id']
+              ? String(row['academic_year_id'])
+              : null,
+            yearOfStudy: Number(row['year_of_study'] ?? 0),
+            gender: row['gender'] ? String(row['gender']) : null,
+            photoUrl: row['photo_url'] ? String(row['photo_url']) : null,
+          }
+        : null,
+    };
   }
 
   async refresh(userId: string, refreshToken: string) {

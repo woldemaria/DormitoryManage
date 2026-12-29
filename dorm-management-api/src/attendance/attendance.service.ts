@@ -232,4 +232,31 @@ export class AttendanceService {
       records,
     };
   }
+
+  async getMyAttendance(userId: string) {
+    if (!userId) {
+      return [];
+    }
+    return runSql(
+      `SELECT
+         ar.id,
+         ar.session_id,
+         ar.student_id,
+         ar.status,
+         
+         ar.notes,
+         ar.created_at AS recorded_at,
+         s.student_id AS student_code,
+         s.full_name,
+         a_sess.session_date,
+         a_sess.session_type,
+         NULL::text
+       FROM attendance_records ar
+       INNER JOIN students s ON s.id = ar.student_id
+       LEFT JOIN attendance_sessions a_sess ON a_sess.id = ar.session_id
+       WHERE s.user_id = $1
+       ORDER BY ar.created_at DESC NULLS LAST`,
+      [userId],
+    );
+  }
 }

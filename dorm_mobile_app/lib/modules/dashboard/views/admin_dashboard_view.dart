@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../controllers/admin_dashboard_controller.dart';
+import '../../../core/network/api_client.dart';
+import '../../../widgets/profile_avatar.dart';
 
 class DashboardShortcut {
   final String title;
@@ -26,6 +28,9 @@ class AdminDashboardView extends StatelessWidget {
   final void Function(int tabIndex)? onOpenTab;
   final void Function(String moduleKey)? onOpenModule;
   final VoidCallback? onLogout;
+  final ApiClient? apiClient;
+  final String? adminEmail;
+  final String? avatarUrl;
 
   const AdminDashboardView({
     super.key,
@@ -33,6 +38,9 @@ class AdminDashboardView extends StatelessWidget {
     this.onOpenTab,
     this.onOpenModule,
     this.onLogout,
+    this.apiClient,
+    this.adminEmail,
+    this.avatarUrl,
   });
 
   @override
@@ -147,6 +155,50 @@ class AdminDashboardView extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            Card(
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    ProfileAvatar(
+                      label: adminEmail ?? 'Admin',
+                      avatarUrl: avatarUrl,
+                      apiClient: apiClient,
+                      uploadPath: '/auth/me/avatar',
+                      fieldName: 'file',
+                      size: 56,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (adminEmail == null || adminEmail!.trim().isEmpty)
+                                ? 'Administrator'
+                                : adminEmail!.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text('Role: ADMIN'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
             Obx(
               () => Wrap(
                 spacing: 12,

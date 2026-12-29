@@ -1,8 +1,47 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 
 class AuthController extends GetxController {
+  final RxnString avatarUrl = RxnString();
+
+  void setAvatarUrl(String? rawUrl) {
+    final trimmed = rawUrl?.trim();
+    avatarUrl.value = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  void hydrateAvatarFromPayload(dynamic payload) {
+    if (payload is! Map) return;
+    final candidates = <dynamic>[
+      payload,
+      if (payload['data'] is Map) payload['data'],
+      if (payload['user'] is Map) payload['user'],
+      if (payload['data'] is Map && (payload['data'] as Map)['user'] is Map)
+        (payload['data'] as Map)['user'],
+    ];
+
+    for (final map in candidates) {
+      if (map is! Map) continue;
+      final raw =
+          map['avatarUrl'] ??
+          map['avatar_url'] ??
+          map['photoUrl'] ??
+          map['photo_url'];
+      if (raw != null && raw.toString().trim().isNotEmpty) {
+        setAvatarUrl(raw.toString());
+        return;
+      }
+    }
+  }
+
+  Future<void> refreshMeAvatar() async {
+    try {
+      final res = await api.dio.get('/auth/me');
+      hydrateAvatarFromPayload(res.data);
+    } catch (_) {}
+  }
+
   final ApiClient api;
   AuthController({required this.api});
 
@@ -11,6 +50,9 @@ class AuthController extends GetxController {
   final accessToken = RxnString();
   final userRole = ''.obs;
   final userEmail = ''.obs;
+
+  bool get isStudent => userRole.value.trim().toUpperCase() == 'STUDENT';
+  bool get isAdmin => userRole.value.trim().toUpperCase() == 'ADMIN';
 
   Future<bool> login({
     required String email,
@@ -26,15 +68,13 @@ class AuthController extends GetxController {
 
       final res = await api.dio.post(
         '/auth/login',
-        data: {
-          'email': email.trim(),
-          'password': password,
-        },
+        data: {'email': email.trim(), 'password': password},
       );
 
       final data = res.data;
       final token = data is Map
-          ? (data['accessToken'] ?? data['access_token'] ?? data['token'])?.toString()
+          ? (data['accessToken'] ?? data['access_token'] ?? data['token'])
+                ?.toString()
           : null;
 
       if (token == null || token.isEmpty) {
@@ -45,9 +85,15 @@ class AuthController extends GetxController {
       accessToken.value = token;
       api.dio.options.headers['Authorization'] = 'Bearer $token';
 
+      final rawRole = data is Map
+          ? (data['user'] is Map
+                ? (data['user']['role'] ?? data['role'])
+                : data['role'])
+          : null;
+      userRole.value = (rawRole ?? '').toString().trim().toUpperCase();
+
       if (data is Map && data['user'] is Map) {
         final user = data['user'] as Map;
-        userRole.value = (user['role'] ?? '').toString();
         userEmail.value = (user['email'] ?? email).toString();
       } else {
         userEmail.value = email.trim();

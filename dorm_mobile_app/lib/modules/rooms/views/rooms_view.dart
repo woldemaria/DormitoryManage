@@ -84,6 +84,7 @@ class RoomsView extends StatelessWidget {
     );
 
     if (confirmed != true) return;
+    if (!context.mounted) return;
 
     final floorId = floorCtrl.text.trim();
     final roomNumber = numberCtrl.text.trim();

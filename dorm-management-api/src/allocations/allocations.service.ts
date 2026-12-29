@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runInTx, runSql } from '../prisma/db-queries.js';
+import { resolveStudentId as resolveStudentEntity } from '../common/student.util.js';
 import { AllocateRoomDto } from './dto/allocate-room.dto.js';
 import { TransferRoomDto } from './dto/transfer-room.dto.js';
 import { BulkImportDto } from './dto/bulk-import-preview.dto.js';
@@ -17,14 +18,35 @@ export class AllocationsService {
 
   async allocate(dto: AllocateRoomDto) {
     void this.db;
-    if (!dto.studentId || !dto.bedId) {
-      throw new BadRequestException('studentId and bedId are required');
+
+    const studentId = await this.resolveStudentId(dto.studentId);
+    const academicYearId = await this.resolveAcademicYearId(
+      dto.academicYearId ?? dto.academicYear,
+    );
+
+    const activeAllocation = await runSql(
+      `SELECT id FROM allocations
+       WHERE student_id = $1 AND academic_year_id = $2 AND status = 'ACTIVE'
+       LIMIT 1`,
+      [studentId, academicYearId],
+    );
+    if (activeAllocation.length > 0) {
+      throw new ConflictException(
+        'Student already has an active allocation for this academic year',
+      );
     }
+
+    const bedId = await this.resolveBedId(
+      dto.bedId,
+      dto.room ?? dto.roomNumber,
+      dto.building,
+      dto.roomType,
+    );
 
     return runInTx(async (txRun) => {
       const beds = await txRun(
         `SELECT id, status FROM beds WHERE id = $1 FOR UPDATE`,
-        [dto.bedId],
+        [bedId],
       );
       if (!beds[0]) {
         throw new NotFoundException('Bed not found');
@@ -37,7 +59,7 @@ export class AllocationsService {
         `SELECT id FROM allocations
          WHERE student_id = $1 AND academic_year_id = $2 AND status = 'ACTIVE'
          LIMIT 1`,
-        [dto.studentId, dto.academicYearId],
+        [studentId, academicYearId],
       );
       if (activeAlloc.length > 0) {
         throw new ConflictException('Student already has an active allocation for this academic year');
@@ -47,16 +69,122 @@ export class AllocationsService {
         `INSERT INTO allocations (student_id, bed_id, academic_year_id, status, notes)
          VALUES ($1, $2, $3, 'ACTIVE', $4)
          RETURNING id, student_id, bed_id, academic_year_id, status, notes, allocated_at`,
-        [dto.studentId, dto.bedId, dto.academicYearId, dto.notes ?? null],
+        [studentId, bedId, academicYearId, dto.notes ?? null],
       );
 
       await txRun(
         `UPDATE beds SET status = 'OCCUPIED' WHERE id = $1`,
-        [dto.bedId],
+        [bedId],
       );
 
       return inserted[0];
     });
+  }
+
+  private async resolveStudentId(rawStudentId?: string): Promise<string> {
+    return resolveStudentEntity(rawStudentId);
+  }
+
+  private async resolveAcademicYearId(rawAcademicYear?: string): Promise<string> {
+    const value = String(rawAcademicYear ?? '').trim();
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (value) {
+      if (uuidPattern.test(value)) {
+        const byId = await runSql(
+          `SELECT id FROM academic_years WHERE id = $1 LIMIT 1`,
+          [value],
+        );
+        if (byId[0]) return String(byId[0]['id']);
+      }
+
+      const byName = await runSql(
+        `SELECT id FROM academic_years WHERE name = $1 ORDER BY is_current DESC LIMIT 1`,
+        [value],
+      );
+      if (byName[0]) return String(byName[0]['id']);
+    }
+
+    const current = await runSql(
+      `SELECT id FROM academic_years WHERE is_current = TRUE
+       ORDER BY start_date DESC LIMIT 1`,
+    );
+    if (current[0]) return String(current[0]['id']);
+
+    const any = await runSql(
+      `SELECT id FROM academic_years ORDER BY start_date DESC LIMIT 1`,
+    );
+    if (any[0]) return String(any[0]['id']);
+
+    throw new BadRequestException('No academic year found');
+  }
+
+  private async resolveBedId(
+    rawBedId?: string,
+    rawRoom?: string,
+    building?: string,
+    roomType?: string,
+  ): Promise<string> {
+    const bed = String(rawBedId ?? '').trim();
+    if (bed) {
+      const rows = await runSql(
+        `SELECT id FROM beds WHERE id = $1 OR bed_number = $1 LIMIT 1`,
+        [bed],
+      );
+      if (!rows[0]) throw new NotFoundException('Bed not found');
+      return String(rows[0]['id']);
+    }
+
+    const roomValue = String(rawRoom ?? '').trim();
+    if (!roomValue) {
+      throw new BadRequestException('bedId, room, or roomNumber is required');
+    }
+
+    const roomNumber = roomValue
+      .replace(/^room\s*/i, '')
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .trim();
+
+    let rooms = await runSql(
+      `SELECT r.id
+       FROM rooms r
+       INNER JOIN floors f ON f.id = r.floor_id
+       INNER JOIN buildings b ON b.id = f.building_id
+       WHERE r.room_number = $1
+         AND ($2::text IS NULL OR b.code = $2 OR b.name ILIKE $2)
+         AND ($3::text IS NULL OR r.room_type = $3)
+       LIMIT 1`,
+      [roomNumber, building ?? null, roomType ? roomType.toUpperCase() : null],
+    );
+
+    if (!rooms[0] && roomType) {
+      rooms = await runSql(
+        `SELECT r.id
+         FROM rooms r
+         INNER JOIN floors f ON f.id = r.floor_id
+         INNER JOIN buildings b ON b.id = f.building_id
+         WHERE r.room_number = $1
+           AND ($2::text IS NULL OR b.code = $2 OR b.name ILIKE $2)
+         LIMIT 1`,
+        [roomNumber, building ?? null],
+      );
+    }
+
+    if (!rooms[0]) {
+      throw new BadRequestException(`Room '${rawRoom}' was not found`);
+    }
+
+    const beds = await runSql(
+      `SELECT id FROM beds
+       WHERE room_id = $1 AND status = 'AVAILABLE'
+       ORDER BY bed_number
+       LIMIT 1`,
+      [String(rooms[0]['id'])],
+    );
+    if (!beds[0]) {
+      throw new ConflictException(`No available bed in room '${roomNumber}'`);
+    }
+    return String(beds[0]['id']);
   }
 
   async transfer(dto: TransferRoomDto) {
@@ -179,5 +307,40 @@ export class AllocationsService {
       status: failedCount === 0 ? 'COMPLETED' : successCount === 0 ? 'FAILED' : 'PARTIAL',
       rows: results,
     };
+  }
+
+  async getMyAllocation(userId: string) {
+    if (!userId) {
+      return null;
+    }
+    const rows = await runSql(
+      `SELECT
+         a.id,
+         a.student_id,
+         a.bed_id,
+         a.status,
+         a.allocated_at,
+         a.released_at,
+         s.student_id AS student_code,
+         s.full_name,
+         b.bed_number AS bed_code,
+         r.room_number,
+         NULL::int AS floor_number,
+         bg.code AS building_code,
+         bg.name AS building_name
+       FROM allocations a
+       INNER JOIN students s ON s.id = a.student_id
+       LEFT JOIN beds b ON b.id = a.bed_id
+       LEFT JOIN rooms r ON r.id = b.room_id
+       LEFT JOIN floors f ON f.id = r.floor_id
+       LEFT JOIN buildings bg ON bg.id = f.building_id
+       WHERE s.user_id = $1
+       ORDER BY
+         CASE WHEN a.status = 'ACTIVE' THEN 0 ELSE 1 END,
+         a.allocated_at DESC NULLS LAST
+       LIMIT 1`,
+      [userId],
+    );
+    return rows[0] ?? null;
   }
 }

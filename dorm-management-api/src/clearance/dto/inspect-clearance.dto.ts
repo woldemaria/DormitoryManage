@@ -1,16 +1,23 @@
 import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class InspectClearanceDto {
+  @IsOptional()
   @IsBoolean()
-  keyReturned!: boolean;
+  keyReturned?: boolean;
 
+  @IsOptional()
   @IsBoolean()
-  propertyIntact!: boolean;
+  propertyIntact?: boolean;
 
   @IsOptional()
   @IsString()
   damageNotes?: string;
 
+  @IsOptional()
   @IsBoolean()
-  paymentCleared!: boolean;
+  paymentCleared?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  inspectionPassed?: boolean;
 }

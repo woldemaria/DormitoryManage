@@ -1,16 +1,27 @@
-import { IsDateString, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsDateString, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class CreateLeaveDto {
-  @IsUUID()
+  @IsString()
   studentId!: string;
 
+  @IsOptional()
   @IsString()
   @MinLength(5)
-  reason!: string;
+  reason?: string;
 
+  @IsOptional()
   @IsDateString()
-  departureDate!: string;
+  startDate?: string;
 
+  @IsOptional()
   @IsDateString()
-  returnDate!: string;
+  endDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  departureDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  returnDate?: string;
 }

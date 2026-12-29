@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
-import { Roles } from '../auth/roles.decorator.js';
+import { Roles, UserRole } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { AttendanceService } from './attendance.service.js';
 import { CreateSessionDto } from './dto/create-session.dto.js';
@@ -41,6 +41,13 @@ export class AttendanceController {
   @Post('sessions/:sessionId/detect-absents')
   detectAbsents(@Param('sessionId') sessionId: string) {
     return this.service.detectAbsents(sessionId);
+  }
+
+  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Get('me')
+  me(@Req() req: { user?: { sub?: string; id?: string; userId?: string; role?: UserRole } }) {
+    const userId = req.user?.userId ?? req.user?.sub ?? req.user?.id ?? req.user?.userId ?? '';
+    return this.service.getMyAttendance(userId);
   }
 
   @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')

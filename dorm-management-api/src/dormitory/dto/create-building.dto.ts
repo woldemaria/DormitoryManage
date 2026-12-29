@@ -12,6 +12,6 @@ export class CreateBuildingDto {
   code!: string;
 
   @IsOptional()
-  @IsIn(['MALE', 'FEMALE'])
-  gender?: 'MALE' | 'FEMALE';
+  @IsIn(['MALE', 'FEMALE', 'MIXED'])
+  gender?: 'MALE' | 'FEMALE' | 'MIXED';
 }

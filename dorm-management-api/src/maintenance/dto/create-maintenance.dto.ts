@@ -1,18 +1,33 @@
-import { IsArray, IsIn, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsArray, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class CreateMaintenanceDto {
-  @IsUUID()
-  studentId!: string;
-
-  @IsUUID()
-  roomId!: string;
-
-  @IsIn(['ELECTRICAL', 'PLUMBING', 'FURNITURE', 'OTHER'])
-  category!: 'ELECTRICAL' | 'PLUMBING' | 'FURNITURE' | 'OTHER';
-
+  @IsOptional()
   @IsString()
-  @MinLength(5)
-  description!: string;
+  studentId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  roomId?: string;
+
+  @IsOptional()
+  @IsString()
+  roomNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  priority?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  issue?: string;
 
   @IsOptional()
   @IsArray()

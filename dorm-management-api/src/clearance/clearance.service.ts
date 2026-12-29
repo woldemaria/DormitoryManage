@@ -1,4 +1,10 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { resolveStudentId as resolveStudentEntity } from '../common/student.util.js';
 import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runInTx, runSql } from '../prisma/db-queries.js';
 import { CreateClearanceDto } from './dto/create-clearance.dto.js';
@@ -20,7 +26,9 @@ export class ClearanceService {
   async apply(dto: CreateClearanceDto) {
     void this.db;
     const raw = dto as unknown as Record<string, unknown>;
-    const studentId = String(raw['studentId'] ?? raw['student_id'] ?? '');
+    const studentId = await this.resolveStudentId(
+      String(raw['studentId'] ?? raw['student_id'] ?? ''),
+    );
     const reason = (raw['reason'] ?? null) as string | null;
 
     const rows = await runSql(
@@ -32,9 +40,19 @@ export class ClearanceService {
     return rows[0];
   }
 
+  private async resolveStudentId(rawStudentId: string): Promise<string> {
+    return resolveStudentEntity(rawStudentId);
+  }
+
   async inspect(id: string, inspectorId: string, dto: InspectClearanceDto) {
     const raw = dto as unknown as Record<string, unknown>;
-    const passed = Boolean(raw['inspectionPassed'] ?? raw['inspection_passed'] ?? raw['passed'] ?? false);
+    const explicit = raw['inspectionPassed'] ?? raw['inspection_passed'] ?? raw['passed'];
+    const passed =
+      explicit !== undefined
+        ? Boolean(explicit)
+        : Boolean(
+            raw['keyReturned'] && raw['propertyIntact'] && raw['paymentCleared'],
+          );
     const notes = (raw['notes'] ?? raw['inspectionNotes'] ?? null) as string | null;
 
     const rows = await runSql(
@@ -69,7 +87,12 @@ export class ClearanceService {
 
       if (inspectionPassed) {
         const activeAlloc = await txRun(
-          `SELECT id, bed_id, room_id FROM allocations WHERE student_id = $1 AND status = 'ACTIVE' LIMIT 1`,
+          `SELECT a.id, a.bed_id, bd.room_id
+           FROM allocations a
+           INNER JOIN beds bd ON bd.id = a.bed_id
+           INNER JOIN rooms b ON b.id = bd.room_id
+           WHERE a.student_id = $1 AND a.status = 'ACTIVE'
+           LIMIT 1`,
           [studentId],
         );
         const alloc = activeAlloc[0];

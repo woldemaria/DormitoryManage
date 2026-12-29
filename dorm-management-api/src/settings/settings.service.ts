@@ -24,7 +24,7 @@ export class SettingsService {
   async upsertAcademicYear(dto: UpdateAcademicYearDto) {
     const raw = dto as unknown as Record<string, unknown>;
     const payload = {
-      academicYear: raw['academicYear'] ?? raw['academic_year'] ?? raw['year'] ?? null,
+      academicYear: raw['name'] ?? raw['academicYear'] ?? raw['year'] ?? null,
       semester: raw['semester'] ?? null,
       startDate: raw['startDate'] ?? raw['start_date'] ?? null,
       endDate: raw['endDate'] ?? raw['end_date'] ?? null,

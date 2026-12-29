@@ -5,8 +5,8 @@ export class ResolveComplaintDto {
   @IsUUID()
   assignedToId?: string;
 
-  @IsIn(['PENDING', 'APPROVED', 'COMPLETED', 'REJECTED'])
-  status!: 'PENDING' | 'APPROVED' | 'COMPLETED' | 'REJECTED';
+  @IsIn(['PENDING', 'APPROVED', 'COMPLETED', 'REJECTED', 'RESOLVED'])
+  status!: 'PENDING' | 'APPROVED' | 'COMPLETED' | 'REJECTED' | 'RESOLVED';
 
   @IsOptional()
   @IsString()

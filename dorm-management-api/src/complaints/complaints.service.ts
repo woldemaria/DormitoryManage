@@ -1,4 +1,5 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { resolveStudentId as resolveStudentEntity } from '../common/student.util.js';
 import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runSql } from '../prisma/db-queries.js';
 import { CreateComplaintDto } from './dto/create-complaint.dto.js';
@@ -11,9 +12,13 @@ export class ComplaintsService {
   async create(dto: CreateComplaintDto) {
     void this.db;
     const raw = dto as unknown as Record<string, unknown>;
-    const studentId = (raw['studentId'] ?? raw['student_id'] ?? null) as string | null;
+    const studentId = await this.resolveStudentId(
+      String(raw['studentId'] ?? raw['student_id'] ?? ''),
+    );
     const category = String(raw['category'] ?? 'GENERAL');
-    const subject = String(raw['subject'] ?? raw['title'] ?? '');
+    const subject = String(
+      raw['subject'] ?? raw['title'] ?? category ?? 'Complaint',
+    );
     const description = String(raw['description'] ?? '');
 
     const rows = await runSql(
@@ -25,21 +30,35 @@ export class ComplaintsService {
     return rows[0];
   }
 
-  async list(role?: string) {
-    void role;
+  private async resolveStudentId(rawStudentId: string): Promise<string> {
+    return resolveStudentEntity(rawStudentId);
+  }
+
+  async list(userId?: string, role?: string) {
+    const isStudent = role === 'STUDENT';
+    if (isStudent && !userId) {
+      return [];
+    }
+    const params: unknown[] = [];
+    const whereClause = isStudent ? 'WHERE s.user_id = $1' : '';
+    if (isStudent && userId) params.push(userId);
+
     return runSql(
       `SELECT c.id, c.student_id, c.category, c.subject, c.description,
               c.status, c.resolution_notes, c.created_at, c.resolved_at,
               s.student_id, s.full_name
        FROM complaints c
        LEFT JOIN students s ON s.id = c.student_id
+       ${whereClause}
        ORDER BY c.created_at DESC`,
+      params,
     );
   }
 
   async resolve(id: string, dto: ResolveComplaintDto) {
     const raw = dto as unknown as Record<string, unknown>;
-    const notes = (raw['resolutionNotes'] ?? raw['resolution_notes'] ?? raw['notes'] ?? null) as string | null;
+    const notes = (raw['resolutionNotes'] ?? raw['resolution_notes'] ??
+      raw['resolution'] ?? raw['notes'] ?? null) as string | null;
 
     const rows = await runSql(
       `UPDATE complaints

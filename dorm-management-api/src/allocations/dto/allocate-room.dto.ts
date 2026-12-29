@@ -1,14 +1,37 @@
-import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 
 export class AllocateRoomDto {
-  @IsUUID()
-  studentId!: string;
+  @IsOptional()
+  @IsString()
+  studentId?: string;
 
-  @IsUUID()
-  bedId!: string;
+  @IsOptional()
+  @IsString()
+  bedId?: string;
 
-  @IsUUID()
-  academicYearId!: string;
+  @IsOptional()
+  @IsString()
+  academicYearId?: string;
+
+  @IsOptional()
+  @IsString()
+  room?: string;
+
+  @IsOptional()
+  @IsString()
+  roomNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  building?: string;
+
+  @IsOptional()
+  @IsString()
+  roomType?: string;
+
+  @IsOptional()
+  @IsString()
+  academicYear?: string;
 
   @IsOptional()
   @IsString()

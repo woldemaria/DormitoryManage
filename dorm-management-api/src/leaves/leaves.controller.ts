@@ -14,10 +14,26 @@ import { LeavesService } from './leaves.service.js';
 export class LeavesController {
   constructor(private readonly service: LeavesService) {}
 
-  @Roles('STUDENT', 'ADMIN', 'SUPERVISOR')
+  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR')
   @Post()
   apply(@Body() dto: CreateLeaveDto) {
     return this.service.apply(dto);
+  }
+
+  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Get()
+  list(@Req() req: { user: { userId: string; role: string } }) {
+    return this.service.list(req.user.userId, req.user.role);
+  }
+
+  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Patch(':id/status')
+  reviewStatus(
+    @Param('id') id: string,
+    @Body() dto: ReviewLeaveDto,
+    @Req() req: { user: { userId: string } },
+  ) {
+    return this.service.review(id, req.user.userId, dto);
   }
 
   @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')

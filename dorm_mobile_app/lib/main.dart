@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'views/my_room_allocation_view.dart';
+
 import 'package:flutter/services.dart';
 
 import 'modules/audit/views/audit_logs_view.dart';
@@ -23,6 +26,7 @@ import 'modules/complaints/controllers/complaints_controller.dart';
 import 'modules/complaints/views/complaints_view.dart';
 import 'modules/dashboard/controllers/admin_dashboard_controller.dart';
 import 'modules/dashboard/views/admin_dashboard_view.dart';
+import 'modules/dashboard/views/student_dashboard_view.dart';
 import 'modules/departments/controllers/departments_controller.dart';
 import 'modules/departments/views/departments_view.dart';
 import 'modules/leaves/controllers/leaves_controller.dart';
@@ -227,15 +231,44 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final isStudent =
+        widget.authController.userRole.value.trim().toUpperCase() == 'STUDENT';
+    final maxIndex = isStudent ? 1 : 3;
+    final safeIndex = _currentIndex.clamp(0, maxIndex);
     final pages = <Widget>[
-      AdminDashboardView(
-        controller: _dashboardController,
-        onOpenTab: (tabIndex) => setState(() => _currentIndex = tabIndex),
-        onOpenModule: _openModule,
-        onLogout: widget.onLogout,
-      ),
-      const AllocationView(),
-      ClearancePage(apiClient: widget.apiClient),
+      Obx(() {
+        final role = widget.authController.userRole.value.trim().toUpperCase();
+        if (role == 'STUDENT') {
+          return StudentDashboardView(
+            email: widget.authController.userEmail.value,
+            role: role,
+            onLogout: widget.onLogout,
+            onOpenLeaves: () =>
+                _openPage(LeavesView(controller: _leavesController)),
+            onOpenMaintenance: () =>
+                _openPage(MaintenanceView(controller: _maintenanceController)),
+            onOpenComplaints: () =>
+                _openPage(ComplaintsView(controller: _complaintsController)),
+            onOpenAttendance: () =>
+                _openPage(AttendanceView(controller: _attendanceController)),
+            onOpenMyRoom: () =>
+                _openPage(MyRoomAllocationView(apiClient: widget.apiClient)),
+          );
+        }
+        return Obx(
+          () => AdminDashboardView(
+            controller: _dashboardController,
+            apiClient: widget.apiClient,
+            adminEmail: widget.authController.userEmail.value,
+            avatarUrl: widget.authController.avatarUrl.value,
+            onOpenTab: (tabIndex) => setState(() => _currentIndex = tabIndex),
+            onOpenModule: _openModule,
+            onLogout: widget.onLogout,
+          ),
+        );
+      }),
+      if (!isStudent) const AllocationView(),
+      if (!isStudent) ClearancePage(apiClient: widget.apiClient),
       SettingsView(
         controller: _settingsController,
         authController: widget.authController,
@@ -414,34 +447,36 @@ class _MainShellState extends State<MainShell> {
             ],
           ),
         ),
-        body: IndexedStack(index: _currentIndex, children: pages),
+        body: IndexedStack(index: safeIndex, children: pages),
         bottomNavigationBar: NavigationBar(
-          selectedIndex: _currentIndex,
+          selectedIndex: safeIndex,
           onDestinationSelected: (index) {
             setState(() => _currentIndex = index);
             if (index == 0) {
-              _dashboardController.refreshSummary();
-            } else if (index == 3) {
+              if (!isStudent) _dashboardController.refreshSummary();
+            } else if (!isStudent && index == 3) {
               _auditController.fetchLogs();
             }
           },
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),
               selectedIcon: Icon(Icons.dashboard),
               label: 'Dashboard',
             ),
-            NavigationDestination(
-              icon: Icon(Icons.bed_outlined),
-              selectedIcon: Icon(Icons.bed),
-              label: 'Allocation',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.fact_check_outlined),
-              selectedIcon: Icon(Icons.fact_check),
-              label: 'Clearance',
-            ),
-            NavigationDestination(
+            if (!isStudent)
+              const NavigationDestination(
+                icon: Icon(Icons.bed_outlined),
+                selectedIcon: Icon(Icons.bed),
+                label: 'Allocation',
+              ),
+            if (!isStudent)
+              const NavigationDestination(
+                icon: Icon(Icons.fact_check_outlined),
+                selectedIcon: Icon(Icons.fact_check),
+                label: 'Clearance',
+              ),
+            const NavigationDestination(
               icon: Icon(Icons.settings_outlined),
               selectedIcon: Icon(Icons.settings),
               label: 'Settings',

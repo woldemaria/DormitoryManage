@@ -1,4 +1,10 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runSql } from '../prisma/db-queries.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
@@ -25,6 +31,44 @@ export class StudentsService {
       throw new ConflictException(`Student ${dto.studentId} already exists`);
     }
 
+    let departmentId = dto.departmentId ?? null;
+    if (!departmentId && dto.department?.trim()) {
+      const departments = await runSql(
+        `SELECT id FROM departments
+         WHERE UPPER(code) = UPPER($1) OR LOWER(name) = LOWER($1)
+         LIMIT 1`,
+        [dto.department.trim()],
+      );
+      if (!departments[0]) {
+        throw new BadRequestException(`Department '${dto.department}' not found`);
+      }
+      departmentId = String(departments[0]['id']);
+    }
+    if (!departmentId) {
+      throw new BadRequestException('A department is required');
+    }
+
+    let academicYearId = dto.academicYearId ?? null;
+    if (!academicYearId) {
+      const years = await runSql(
+        `SELECT id FROM academic_years
+         WHERE is_current = TRUE
+         ORDER BY start_date DESC
+         LIMIT 1`,
+      );
+      if (!years[0]) {
+        const anyYears = await runSql(
+          `SELECT id FROM academic_years ORDER BY start_date DESC LIMIT 1`,
+        );
+        academicYearId = anyYears[0] ? String(anyYears[0]['id']) : null;
+      } else {
+        academicYearId = String(years[0]['id']);
+      }
+    }
+    if (!academicYearId) {
+      throw new BadRequestException('An academic year is required');
+    }
+
     const rows = await runSql(
       `INSERT INTO students (
          student_id, full_name, phone, department_id, academic_year_id,
@@ -37,15 +81,31 @@ export class StudentsService {
         dto.studentId.trim(),
         dto.fullName.trim(),
         dto.phone ?? null,
-        dto.departmentId,
-        dto.academicYearId,
+        departmentId,
+        academicYearId,
         dto.yearOfStudy,
-        dto.gender,
+        dto.gender ?? 'MALE',
         dto.photoUrl ?? null,
       ],
     );
 
-    return rows[0] ?? { studentId: dto.studentId };
+    const created = rows[0];
+    if (!created) {
+      throw new ConflictException(`Student ${dto.studentId} already exists`);
+    }
+
+    const enriched = await runSql(
+      `SELECT s.id, s.student_id, s.full_name, s.phone, s.department_id,
+              d.name AS department, s.academic_year_id, s.year_of_study, s.gender,
+              s.photo_url, s.qr_code_token, s.created_at
+       FROM students s
+       INNER JOIN departments d ON d.id = s.department_id
+       WHERE s.id = $1
+       LIMIT 1`,
+      [created['id']],
+    );
+
+    return enriched[0] ?? created;
   }
 
   async findAll(query: StudentQuery) {
@@ -81,11 +141,13 @@ export class StudentsService {
 
     const dataParams = [...params, limit, offset];
     const items = await runSql(
-      `SELECT id, student_id, full_name, phone, department_id, academic_year_id,
-              year_of_study, gender, photo_url, qr_code_token, created_at
-       FROM students
+      `SELECT s.id, s.student_id, s.full_name, s.phone, s.department_id,
+              d.name AS department, s.academic_year_id,
+              s.year_of_study, s.gender, s.photo_url, s.qr_code_token, s.created_at
+       FROM students s
+       INNER JOIN departments d ON d.id = s.department_id
        ${whereClause}
-       ORDER BY created_at DESC
+       ORDER BY s.created_at DESC
        LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
       dataParams,
     );
@@ -95,10 +157,12 @@ export class StudentsService {
 
   async findOne(id: string) {
     const rows = await runSql(
-      `SELECT id, student_id, full_name, phone, department_id, academic_year_id,
-              year_of_study, gender, photo_url, qr_code_token, created_at
-       FROM students
-       WHERE id = $1
+      `SELECT s.id, s.student_id, s.full_name, s.phone, s.department_id,
+              d.name AS department, s.academic_year_id,
+              s.year_of_study, s.gender, s.photo_url, s.qr_code_token, s.created_at
+       FROM students s
+       INNER JOIN departments d ON d.id = s.department_id
+       WHERE s.id = $1
        LIMIT 1`,
       [id],
     );

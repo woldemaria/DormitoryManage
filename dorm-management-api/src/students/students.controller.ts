@@ -1,56 +1,134 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  BadRequestException,
+  Controller,
+  NotFoundException,
+  Param,
+  Post,
+  Req,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname, join } from 'path';
+import { mkdirSync } from 'fs';
+import { randomUUID } from 'crypto';
+import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
-import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
-import { CreateStudentDto } from './dto/create-student.dto.js';
-import { StudentsService } from './students.service.js';
+import { Roles } from '../auth/roles.decorator.js';
+import { runSql } from '../prisma/db-queries.js';
 
-@ApiTags('Students')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+type UploadedPhoto = {
+  filename: string;
+  mimetype: string;
+  originalname: string;
+  size: number;
+};
+
+type StudentPhotoRow = {
+  id: string;
+  photo_url: string;
+};
+
+const ALLOWED_MIME = new Map<string, string>([
+  ['image/jpeg', '.jpg'],
+  ['image/png', '.png'],
+  ['image/webp', '.webp'],
+]);
+
+const studentPhotoStorage = diskStorage({
+  destination: (_req, _file, cb) => {
+    const dir = join(process.cwd(), 'uploads', 'students');
+    mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (_req, file, cb) => {
+    const ext =
+      ALLOWED_MIME.get(file.mimetype) ?? extname(file.originalname).toLowerCase();
+    cb(null, `${randomUUID()}${ext}`);
+  },
+});
+
+const photoUploadOptions = {
+  storage: studentPhotoStorage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  fileFilter: (
+    _req: Request,
+    file: Express.Multer.File,
+    cb: (error: Error | null, acceptFile: boolean) => void,
+  ) => {
+    if (!ALLOWED_MIME.has(file.mimetype)) {
+      return cb(
+        new BadRequestException('Only JPEG, PNG, or WebP images are allowed'),
+        false,
+      );
+    }
+    cb(null, true);
+  },
+};
+
 @Controller('students')
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class StudentsController {
-  constructor(private readonly service: StudentsService) {}
-
-  @Roles('ADMIN')
-  @Post()
-  create(@Body() dto: CreateStudentDto) {
-    return this.service.create(dto);
-  }
-
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
-  @Get()
-  @ApiQuery({ name: 'search', required: false })
-  @ApiQuery({ name: 'departmentId', required: false })
-  @ApiQuery({ name: 'yearOfStudy', required: false })
-  @ApiQuery({ name: 'page', required: false })
-  @ApiQuery({ name: 'limit', required: false })
-  findAll(
-    @Query('search') search?: string,
-    @Query('departmentId') departmentId?: string,
-    @Query('yearOfStudy') yearOfStudy?: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+  @Post('me/photo')
+  @Roles('STUDENT', 'ADMIN')
+  @UseInterceptors(FileInterceptor('photo', photoUploadOptions))
+  async uploadMyPhoto(
+    @Req() req: { user: { userId: string; role: string } },
+    @UploadedFile() file?: UploadedPhoto,
   ) {
-    return this.service.findAll({
-      search,
-      departmentId,
-      yearOfStudy: yearOfStudy ? Number(yearOfStudy) : undefined,
-      page: page ? Number(page) : undefined,
-      limit: limit ? Number(limit) : undefined,
-    });
+    if (!file) {
+      throw new BadRequestException('Missing photo file field');
+    }
+
+    const photoUrl = `/uploads/students/${file.filename}`;
+    const rows = (await runSql(
+      `UPDATE students
+       SET photo_url = $1
+       WHERE user_id = $2
+       RETURNING id, photo_url`,
+      [photoUrl, req.user.userId],
+    )) as StudentPhotoRow[];
+
+    if (!rows.length) {
+      throw new NotFoundException('Student profile is not linked to this account');
+    }
+
+    return {
+      studentId: rows[0].id,
+      photoUrl: rows[0].photo_url,
+    };
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER', 'STUDENT')
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.service.findOne(id);
-  }
+  @Post(':id/photo')
+  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @UseInterceptors(FileInterceptor('photo', photoUploadOptions))
+  async uploadStudentPhoto(
+    @Param('id') id: string,
+    @UploadedFile() file?: UploadedPhoto,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Missing photo file field');
+    }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'STUDENT')
-  @Get(':id/history')
-  history(@Param('id') id: string) {
-    return this.service.history(id);
+    const photoUrl = `/uploads/students/${file.filename}`;
+    const rows = (await runSql(
+      `UPDATE students
+       SET photo_url = $1
+       WHERE id = $2
+       RETURNING id, photo_url`,
+      [photoUrl, id],
+    )) as StudentPhotoRow[];
+
+    if (!rows.length) {
+      throw new NotFoundException('Student not found');
+    }
+
+    return {
+      studentId: rows[0].id,
+      photoUrl: rows[0].photo_url,
+    };
   }
 }
