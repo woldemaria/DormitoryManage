@@ -8,6 +8,7 @@ import {
 import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runSql } from '../prisma/db-queries.js';
 import { CreateStudentDto } from './dto/create-student.dto.js';
+import { UpdateStudentDto } from './dto/update-student.dto.js';
 
 export interface StudentQuery {
   search?: string;
@@ -72,11 +73,11 @@ export class StudentsService {
     const rows = await runSql(
       `INSERT INTO students (
          student_id, full_name, phone, department_id, academic_year_id,
-         year_of_study, gender, photo_url
+         year_of_study, gender, photo_url, status
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING id, student_id, full_name, phone, department_id, academic_year_id,
-                 year_of_study, gender, photo_url, qr_code_token, created_at`,
+                 year_of_study, gender, photo_url, qr_code_token, status, created_at`,
       [
         dto.studentId.trim(),
         dto.fullName.trim(),
@@ -86,6 +87,7 @@ export class StudentsService {
         dto.yearOfStudy,
         dto.gender ?? 'MALE',
         dto.photoUrl ?? null,
+        dto.status?.trim() || 'Active',
       ],
     );
 
@@ -97,7 +99,7 @@ export class StudentsService {
     const enriched = await runSql(
       `SELECT s.id, s.student_id, s.full_name, s.phone, s.department_id,
               d.name AS department, s.academic_year_id, s.year_of_study, s.gender,
-              s.photo_url, s.qr_code_token, s.created_at
+              s.photo_url, s.qr_code_token, s.status, s.created_at
        FROM students s
        INNER JOIN departments d ON d.id = s.department_id
        WHERE s.id = $1
@@ -143,7 +145,13 @@ export class StudentsService {
     const items = await runSql(
       `SELECT s.id, s.student_id, s.full_name, s.phone, s.department_id,
               d.name AS department, s.academic_year_id,
-              s.year_of_study, s.gender, s.photo_url, s.qr_code_token, s.created_at
+              s.year_of_study, s.gender, s.photo_url, s.qr_code_token,
+              s.status, s.created_at,
+              (SELECT r.room_number FROM allocations a
+                 INNER JOIN beds bd ON bd.id = a.bed_id
+                 INNER JOIN rooms r ON r.id = bd.room_id
+               WHERE a.student_id = s.id AND a.status = 'ACTIVE'
+               ORDER BY a.allocated_at DESC LIMIT 1) AS current_room
        FROM students s
        INNER JOIN departments d ON d.id = s.department_id
        ${whereClause}
@@ -224,7 +232,13 @@ export class StudentsService {
     const rows = await runSql(
       `SELECT s.id, s.student_id, s.full_name, s.phone, s.department_id,
               d.name AS department, s.academic_year_id,
-              s.year_of_study, s.gender, s.photo_url, s.qr_code_token, s.created_at
+              s.year_of_study, s.gender, s.photo_url, s.qr_code_token, s.status,
+              s.created_at,
+              (SELECT r.room_number FROM allocations a
+                 INNER JOIN beds bd ON bd.id = a.bed_id
+                 INNER JOIN rooms r ON r.id = bd.room_id
+               WHERE a.student_id = s.id AND a.status = 'ACTIVE'
+               ORDER BY a.allocated_at DESC LIMIT 1) AS current_room
        FROM students s
        INNER JOIN departments d ON d.id = s.department_id
        WHERE s.id = $1
@@ -233,6 +247,113 @@ export class StudentsService {
     );
     if (!rows[0]) throw new NotFoundException('Student not found');
     return rows[0];
+  }
+
+  async update(id: string, dto: UpdateStudentDto) {
+    const existing = await runSql(
+      `SELECT id, student_id FROM students WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    if (!existing[0]) throw new NotFoundException('Student not found');
+
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    const push = (col: string, val: unknown) => {
+      if (val === undefined) return;
+      params.push(val);
+      sets.push(`${col} = $${params.length}`);
+    };
+
+    if (dto.studentId !== undefined) {
+      const newCode = dto.studentId.trim();
+      if (!newCode) throw new BadRequestException('studentId cannot be empty');
+      const clash = await runSql(
+        `SELECT id FROM students WHERE UPPER(student_id) = UPPER($1) AND id <> $2 LIMIT 1`,
+        [newCode, id],
+      );
+      if (clash[0]) {
+        throw new ConflictException(`Student ${newCode} already exists`);
+      }
+      push('student_id', newCode);
+    }
+    push('full_name', dto.fullName?.trim());
+    push('phone', dto.phone);
+    push('year_of_study', dto.yearOfStudy);
+    push('gender', dto.gender);
+    push('photo_url', dto.photoUrl);
+    push('status', dto.status?.trim());
+    push('academic_year_id', dto.academicYearId);
+
+    let departmentId = dto.departmentId;
+    if (!departmentId && dto.department?.trim()) {
+      const dep = await runSql(
+        `SELECT id FROM departments
+         WHERE UPPER(code) = UPPER($1) OR LOWER(name) = LOWER($1) LIMIT 1`,
+        [dto.department.trim()],
+      );
+      if (!dep[0]) {
+        throw new BadRequestException(`Department '${dto.department}' not found`);
+      }
+      departmentId = String(dep[0]['id']);
+    }
+    push('department_id', departmentId);
+
+    if (sets.length === 0) {
+      throw new BadRequestException('No fields to update');
+    }
+    params.push(id);
+    await runSql(
+      `UPDATE students SET ${sets.join(', ')} WHERE id = $${params.length}`,
+      params,
+    );
+    return this.findOne(id);
+  }
+
+  async remove(id: string) {
+    const existing = await runSql(
+      `SELECT id, student_id FROM students WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    if (!existing[0]) throw new NotFoundException('Student not found');
+
+    const active = await runSql(
+      `SELECT id FROM allocations WHERE student_id = $1 AND status = 'ACTIVE' LIMIT 1`,
+      [id],
+    );
+    if (active[0]) {
+      throw new ConflictException(
+        'Cannot delete a student with an active allocation; cancel or release it first',
+      );
+    }
+    const history = await runSql(
+      `SELECT COUNT(*)::int AS c FROM allocations WHERE student_id = $1`,
+      [id],
+    );
+    if (Number(history[0]?.['c'] ?? 0) > 0) {
+      // Preserve allocation history: archive instead of hard delete.
+      await runSql(`UPDATE students SET status = 'Inactive' WHERE id = $1`, [id]);
+      return { id, deleted: false, archived: true };
+    }
+
+    // Likes for other tables (leave/complaint/attendance) cascade or block.
+    const dependent = await runSql(
+      `SELECT
+         (SELECT COUNT(*)::int FROM leaves WHERE student_id = $1) AS leaves,
+         (SELECT COUNT(*)::int FROM complaints WHERE student_id = $1) AS complaints,
+         (SELECT COUNT(*)::int FROM attendance_records WHERE student_id = $1) AS attendance`,
+      [id],
+    );
+    const d = dependent[0] ?? {};
+    if (
+      Number(d['leaves'] ?? 0) > 0 ||
+      Number(d['complaints'] ?? 0) > 0 ||
+      Number(d['attendance'] ?? 0) > 0
+    ) {
+      await runSql(`UPDATE students SET status = 'Inactive' WHERE id = $1`, [id]);
+      return { id, deleted: false, archived: true };
+    }
+    await runSql(`DELETE FROM students WHERE id = $1`, [id]);
+    return { id, deleted: true, archived: false };
   }
 
   async history(id: string) {

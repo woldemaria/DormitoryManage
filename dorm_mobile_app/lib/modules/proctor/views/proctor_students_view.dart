@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../../services/offline_sync_ui.dart';
 import '../controllers/proctor_students_controller.dart';
 
 class ProctorStudentsView extends StatelessWidget {
@@ -31,6 +32,10 @@ class ProctorStudentsView extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Assigned Students'),
         actions: [
+          const Padding(
+            padding: EdgeInsets.only(right: 4),
+            child: OfflineStatusChip(),
+          ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: () => controller.loadStudents(page: 1),
@@ -46,6 +51,7 @@ class ProctorStudentsView extends StatelessWidget {
       ),
       body: Column(
         children: [
+          const OfflineSyncBanner(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: TextField(

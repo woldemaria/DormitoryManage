@@ -17,9 +17,7 @@ export interface SyncActor {
 }
 
 export type SyncOperationType =
-  | 'ATTENDANCE_RECORD'
-  | 'LEAVE_CREATE'
-  | 'COMPLAINT_CREATE';
+  'ATTENDANCE_RECORD' | 'LEAVE_CREATE' | 'COMPLAINT_CREATE';
 
 export interface SyncOperationInput {
   operationId: string;
@@ -60,7 +58,9 @@ export class SyncService {
       throw new BadRequestException('operations must be an array');
     }
     if (operations.length > 200) {
-      throw new BadRequestException('Too many operations in a single push (max 200)');
+      throw new BadRequestException(
+        'Too many operations in a single push (max 200)',
+      );
     }
     const results: SyncOperationResult[] = [];
     for (const op of operations) {
@@ -81,7 +81,12 @@ export class SyncService {
     deviceId: string | null,
   ): Promise<SyncOperationResult> {
     if (!op || !op.type) {
-      return { operationId: String(op?.operationId ?? ''), type: String(op?.type ?? ''), status: 'FAILED', error: 'Invalid operation' };
+      return {
+        operationId: String(op?.operationId ?? ''),
+        type: String(op?.type ?? ''),
+        status: 'FAILED',
+        error: 'Invalid operation',
+      };
     }
     if (!UUID_PATTERN.test(String(op.operationId ?? ''))) {
       return {
@@ -147,7 +152,8 @@ export class SyncService {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const conflict =
-        e instanceof ConflictException || /conflict|closed|already/i.test(message);
+        e instanceof ConflictException ||
+        /conflict|closed|already/i.test(message);
       outcome = {
         status: conflict ? 'CONFLICT' : 'FAILED',
         error: message,
@@ -193,10 +199,16 @@ export class SyncService {
     op: SyncOperationInput,
     actor: SyncActor,
     deviceId: string | null,
-  ): Promise<{ status: SyncOperationResult['status']; entityId?: string | null; data?: Record<string, unknown> | null }> {
+  ): Promise<{
+    status: SyncOperationResult['status'];
+    entityId?: string | null;
+    data?: Record<string, unknown> | null;
+  }> {
     const payload = op.payload ?? {};
     const sessionId = String(payload['sessionId'] ?? '');
-    const studentId = String(payload['studentId'] ?? payload['studentNumber'] ?? '');
+    const studentId = String(
+      payload['studentId'] ?? payload['studentNumber'] ?? '',
+    );
     const status = String(payload['status'] ?? '').toUpperCase();
     if (!UUID_PATTERN.test(sessionId)) {
       throw new BadRequestException('sessionId must be a UUID');
@@ -233,7 +245,12 @@ export class SyncService {
         return {
           status: 'DUPLICATE',
           entityId: existing[0] ? String(existing[0]['id']) : null,
-          data: existing[0] ? { id: String(existing[0]['id']), status: String(existing[0]['status']) } : null,
+          data: existing[0]
+            ? {
+                id: String(existing[0]['id']),
+                status: String(existing[0]['status']),
+              }
+            : null,
         };
       }
       throw e;
@@ -247,11 +264,7 @@ export class SyncService {
              device_id = COALESCE(device_id, $2),
              client_recorded_at = COALESCE($3, client_recorded_at)
          WHERE id = $1::uuid`,
-        [
-          String(record['id']),
-          deviceId,
-          op.clientCreatedAt ?? null,
-        ],
+        [String(record['id']), deviceId, op.clientCreatedAt ?? null],
       );
     }
     return {
@@ -265,7 +278,11 @@ export class SyncService {
     op: SyncOperationInput,
     actor: SyncActor,
     deviceId: string | null,
-  ): Promise<{ status: SyncOperationResult['status']; entityId?: string | null; data?: Record<string, unknown> | null }> {
+  ): Promise<{
+    status: SyncOperationResult['status'];
+    entityId?: string | null;
+    data?: Record<string, unknown> | null;
+  }> {
     const payload = op.payload ?? {};
     const studentId = await this.resolveActorStudent(
       payload['studentId'],
@@ -285,21 +302,31 @@ export class SyncService {
        RETURNING id, student_id, leave_type, start_date, end_date, reason, status, created_at`,
       [studentId, leaveType, startDate, endDate, reason, deviceId],
     );
-    return { status: 'APPLIED', entityId: String(rows[0]['id']), data: rows[0] };
+    return {
+      status: 'APPLIED',
+      entityId: String(rows[0]['id']),
+      data: rows[0],
+    };
   }
 
   private async applyComplaint(
     op: SyncOperationInput,
     actor: SyncActor,
     deviceId: string | null,
-  ): Promise<{ status: SyncOperationResult['status']; entityId?: string | null; data?: Record<string, unknown> | null }> {
+  ): Promise<{
+    status: SyncOperationResult['status'];
+    entityId?: string | null;
+    data?: Record<string, unknown> | null;
+  }> {
     const payload = op.payload ?? {};
     const studentId = await this.resolveActorStudent(
       payload['studentId'],
       actor,
     );
     const category = String(payload['category'] ?? 'GENERAL');
-    const subject = String(payload['subject'] ?? payload['title'] ?? 'Complaint');
+    const subject = String(
+      payload['subject'] ?? payload['title'] ?? 'Complaint',
+    );
     const description = String(payload['description'] ?? '');
     if (!description.trim()) {
       throw new BadRequestException('description is required');
@@ -311,7 +338,11 @@ export class SyncService {
        RETURNING id, student_id, category, subject, description, status, created_at`,
       [studentId, category, subject, description, deviceId],
     );
-    return { status: 'APPLIED', entityId: String(rows[0]['id']), data: rows[0] };
+    return {
+      status: 'APPLIED',
+      entityId: String(rows[0]['id']),
+      data: rows[0],
+    };
   }
 
   /**
@@ -328,7 +359,9 @@ export class SyncService {
         [actor.userId],
       );
       if (!own[0]) {
-        throw new ForbiddenException('No student profile linked to this account');
+        throw new ForbiddenException(
+          'No student profile linked to this account',
+        );
       }
       return String(own[0]['id']);
     }
@@ -340,9 +373,10 @@ export class SyncService {
   // =========================================================================
 
   async pull(actor: SyncActor, since?: string | null) {
-    const sinceDate = since && /^\d{4}-\d{2}-\d{2}/.test(since)
-      ? since
-      : '1970-01-01T00:00:00Z';
+    const sinceDate =
+      since && /^\d{4}-\d{2}-\d{2}/.test(since)
+        ? since
+        : '1970-01-01T00:00:00Z';
 
     const isStudent = actor.role === 'STUDENT';
     const buildingScope = await this.buildingScope(actor);
@@ -457,10 +491,11 @@ export class SyncService {
         [actor.userId],
       );
     } else if (buildingScope !== null) {
-      allocations = buildingScope.length === 0
-        ? []
-        : await runSql(
-            `SELECT a.id, a.status, a.allocated_at,
+      allocations =
+        buildingScope.length === 0
+          ? []
+          : await runSql(
+              `SELECT a.id, a.status, a.allocated_at,
                     s.student_id, s.full_name,
                     b.code AS building_code, r.room_number, bd.bed_number
              FROM allocations a
@@ -471,8 +506,8 @@ export class SyncService {
              INNER JOIN buildings b ON b.id = f.building_id
              WHERE a.status = 'ACTIVE' AND f.building_id = ANY($1::uuid[])
              ORDER BY a.allocated_at DESC`,
-            [buildingScope],
-          );
+              [buildingScope],
+            );
     } else {
       allocations = await runSql(
         `SELECT a.id, a.status, a.allocated_at,
@@ -498,7 +533,9 @@ export class SyncService {
           sessionWhere.push('FALSE');
         } else {
           sessionParams.push(buildingScope);
-          sessionWhere.push(`ses.building_id = ANY($${sessionParams.length}::uuid[])`);
+          sessionWhere.push(
+            `ses.building_id = ANY($${sessionParams.length}::uuid[])`,
+          );
         }
       }
     } else if (isStudent) {
@@ -623,7 +660,9 @@ export class SyncService {
     if (typeof value === 'string') {
       try {
         const parsed = JSON.parse(value);
-        return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+        return parsed && typeof parsed === 'object'
+          ? (parsed as Record<string, unknown>)
+          : null;
       } catch {
         return null;
       }

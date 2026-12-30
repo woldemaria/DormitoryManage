@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:get/get.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../services/connectivity_service.dart';
+import '../../../services/sync_service.dart';
 
 class ComplaintsController extends GetxController {
   final ApiClient api;
@@ -11,6 +13,13 @@ class ComplaintsController extends GetxController {
   final error = RxnString();
   final statusFilter = 'ALL'.obs;
   final complaints = RxList<dynamic>();
+
+  SyncService? get _sync =>
+      Get.isRegistered<SyncService>() ? Get.find<SyncService>() : null;
+  ConnectivityService? get _connectivity =>
+      Get.isRegistered<ConnectivityService>()
+          ? Get.find<ConnectivityService>()
+          : null;
 
   @override
   void onInit() {
@@ -42,6 +51,10 @@ class ComplaintsController extends GetxController {
 
       complaints.assignAll(rows);
     } on DioException catch (e) {
+      final cached = await _readCachedComplaints();
+      if (cached.isNotEmpty) {
+        complaints.assignAll(cached);
+      }
       final body = e.response?.data;
       error.value = body is Map && body['message'] != null
           ? body['message'].toString()
@@ -53,12 +66,27 @@ class ComplaintsController extends GetxController {
     }
   }
 
+  Future<List<Map<String, dynamic>>> _readCachedComplaints() async {
+    final sync = _sync;
+    if (sync == null) return const [];
+    try {
+      final rows = await sync.localDb.readTable('cached_complaints');
+      return rows.map(_normalizeComplaint).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<bool> submitComplaint({
     required String studentId,
     required String category,
     required String description,
   }) async {
     error.value = null;
+    final online = _connectivity?.isOnline.value ?? true;
+    if (!online) {
+      return _queueComplaintOffline(studentId, category, description);
+    }
     try {
       await api.dio.post(
         '/complaints',
@@ -68,13 +96,114 @@ class ComplaintsController extends GetxController {
           'description': description.trim(),
         },
       );
+      await _sync?.syncAll(reason: 'complaint-created');
+      await loadComplaints();
+      return true;
+    } on DioException catch (e) {
+      final statusCode = e.response?.statusCode;
+      if (statusCode == null || statusCode >= 500) {
+        return _queueComplaintOffline(studentId, category, description);
+      }
+      final body = e.response?.data;
+      error.value = body is Map && body['message'] != null
+          ? body['message'].toString()
+          : (e.message ?? 'Failed to submit complaint');
+      return false;
+    }
+  }
+
+  Future<bool> _queueComplaintOffline(
+    String studentId,
+    String category,
+    String description,
+  ) async {
+    final sync = _sync;
+    if (sync == null) {
+      error.value = 'Offline queue unavailable';
+      return false;
+    }
+    await sync.enqueue(
+      operationType: 'COMPLAINT_CREATE',
+      payload: {
+        'studentId': studentId.trim(),
+        'category': category,
+        'subject': description.trim().isEmpty ? 'Complaint' : description.trim(),
+        'description': description.trim(),
+      },
+    );
+    complaints.insert(0, {
+      'id': 'pending-${DateTime.now().millisecondsSinceEpoch}',
+      'student_id': studentId.trim(),
+      'category': category.toString().toUpperCase(),
+      'description': description.trim(),
+      'resolution': '',
+      'status': 'PENDING_SYNC',
+    });
+    return true;
+  }
+
+  Future<bool> assignComplaint(
+    String id, {
+    String? assignedTo,
+    String? notes,
+  }) async {
+    error.value = null;
+    try {
+      await api.dio.post('/complaints/$id/assign', data: {
+        'assignedTo': ?assignedTo,
+        'notes': ?notes,
+      });
       await loadComplaints();
       return true;
     } on DioException catch (e) {
       final body = e.response?.data;
       error.value = body is Map && body['message'] != null
           ? body['message'].toString()
-          : (e.message ?? 'Failed to submit complaint');
+          : (e.message ?? 'Failed to assign complaint');
+      return false;
+    }
+  }
+
+  Future<bool> updateProgress(
+    String id, {
+    required String status,
+    String? progressNotes,
+  }) async {
+    error.value = null;
+    try {
+      await api.dio.patch('/complaints/$id/progress', data: {
+        'status': status,
+        'progressNotes': ?progressNotes,
+      });
+      await loadComplaints();
+      return true;
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      error.value = body is Map && body['message'] != null
+          ? body['message'].toString()
+          : (e.message ?? 'Failed to update progress');
+      return false;
+    }
+  }
+
+  Future<bool> addFeedback(
+    String id, {
+    required String feedback,
+    int? rating,
+  }) async {
+    error.value = null;
+    try {
+      await api.dio.post('/complaints/$id/feedback', data: {
+        'feedback': feedback.trim(),
+        'rating': ?rating,
+      });
+      await loadComplaints();
+      return true;
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      error.value = body is Map && body['message'] != null
+          ? body['message'].toString()
+          : (e.message ?? 'Failed to add feedback');
       return false;
     }
   }

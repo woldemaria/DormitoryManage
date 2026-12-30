@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:get/get.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../services/connectivity_service.dart';
+import '../../../services/sync_service.dart';
 
 class LeavesController extends GetxController {
   final ApiClient api;
@@ -11,6 +13,13 @@ class LeavesController extends GetxController {
   final error = RxnString();
   final statusFilter = 'ALL'.obs;
   final leaves = RxList<dynamic>();
+
+  SyncService? get _sync =>
+      Get.isRegistered<SyncService>() ? Get.find<SyncService>() : null;
+  ConnectivityService? get _connectivity =>
+      Get.isRegistered<ConnectivityService>()
+          ? Get.find<ConnectivityService>()
+          : null;
 
   @override
   void onInit() {
@@ -42,6 +51,11 @@ class LeavesController extends GetxController {
 
       leaves.assignAll(rows);
     } on DioException catch (e) {
+      // Offline or network failure: fall back to the SQLite cache.
+      final cached = await _readCachedLeaves();
+      if (cached.isNotEmpty) {
+        leaves.assignAll(cached);
+      }
       final body = e.response?.data;
       error.value = body is Map && body['message'] != null
           ? body['message'].toString()
@@ -53,6 +67,17 @@ class LeavesController extends GetxController {
     }
   }
 
+  Future<List<Map<String, dynamic>>> _readCachedLeaves() async {
+    final sync = _sync;
+    if (sync == null) return const [];
+    try {
+      final rows = await sync.localDb.readTable('cached_leaves');
+      return rows.map(_normalizeLeave).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<bool> submitLeave({
     required String studentId,
     required String reason,
@@ -60,6 +85,10 @@ class LeavesController extends GetxController {
     required String endDate,
   }) async {
     error.value = null;
+    final online = _connectivity?.isOnline.value ?? true;
+    if (!online) {
+      return _queueLeaveOffline(studentId, reason, startDate, endDate);
+    }
     try {
       await api.dio.post(
         '/leaves',
@@ -70,15 +99,54 @@ class LeavesController extends GetxController {
           'endDate': endDate.trim(),
         },
       );
+      await _sync?.syncAll(reason: 'leave-created');
       await loadLeaves();
       return true;
     } on DioException catch (e) {
+      // Network error while online-marked -> queue offline instead of losing it.
+      final statusCode = e.response?.statusCode;
+      if (statusCode == null || statusCode >= 500) {
+        return _queueLeaveOffline(studentId, reason, startDate, endDate);
+      }
       final body = e.response?.data;
       error.value = body is Map && body['message'] != null
           ? body['message'].toString()
           : (e.message ?? 'Failed to submit leave request');
       return false;
     }
+  }
+
+  Future<bool> _queueLeaveOffline(
+    String studentId,
+    String reason,
+    String startDate,
+    String endDate,
+  ) async {
+    final sync = _sync;
+    if (sync == null) {
+      error.value = 'Offline queue unavailable';
+      return false;
+    }
+    await sync.enqueue(
+      operationType: 'LEAVE_CREATE',
+      payload: {
+        'studentId': studentId.trim(),
+        'leaveType': 'PERSONAL',
+        'reason': reason.trim(),
+        'startDate': startDate.trim(),
+        'endDate': endDate.trim(),
+      },
+    );
+    // Reflect the pending draft in the list immediately.
+    leaves.insert(0, {
+      'id': 'pending-${DateTime.now().millisecondsSinceEpoch}',
+      'student_id': studentId.trim(),
+      'reason': reason.trim(),
+      'start_date': startDate.trim(),
+      'end_date': endDate.trim(),
+      'status': 'PENDING_SYNC',
+    });
+    return true;
   }
 
   Future<bool> decideLeave(String id, bool approved) async {

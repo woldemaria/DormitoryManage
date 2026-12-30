@@ -55,8 +55,15 @@ import 'modules/students/controllers/students_controller.dart';
 import 'modules/students/views/students_view.dart';
 import 'modules/proctor/controllers/proctor_students_controller.dart';
 import 'modules/proctor/views/proctor_students_view.dart';
+import 'modules/notifications/controllers/notifications_controller.dart';
+import 'modules/notifications/views/notifications_view.dart';
+import 'services/connectivity_service.dart';
+import 'services/sync_service.dart';
+import 'services/offline_repository.dart';
+import 'services/secure_storage_service.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   initializeDatabaseFactory();
   runApp(const DormApp());
 }
@@ -87,6 +94,8 @@ class _RootGateState extends State<RootGate> {
   late final ApiClient _apiClient;
   late final LocalDb _localDb;
   late final AuthController _authController;
+  late final ConnectivityService _connectivity;
+  late final SyncService _syncService;
   bool _authenticated = false;
 
   @override
@@ -94,7 +103,32 @@ class _RootGateState extends State<RootGate> {
     super.initState();
     _apiClient = ApiClient();
     _localDb = LocalDb();
+    _connectivity = Get.put(ConnectivityService(), permanent: true);
+    _syncService = Get.put(
+      SyncService(
+        api: _apiClient,
+        localDb: _localDb,
+        connectivity: _connectivity,
+      ),
+      permanent: true,
+    );
+    Get.put(OfflineRepository(_localDb), permanent: true);
+    Get.put(SecureStorageService(), permanent: true);
     _authController = Get.put(AuthController(api: _apiClient));
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    final restored = await _authController.restoreSession();
+    if (restored && mounted) {
+      setState(() => _authenticated = true);
+      _syncService.syncAll(reason: 'app-open');
+    }
+  }
+
+  Future<void> _handleLogout() async {
+    await _authController.logout();
+    if (mounted) setState(() => _authenticated = false);
   }
 
   @override
@@ -102,7 +136,10 @@ class _RootGateState extends State<RootGate> {
     if (!_authenticated) {
       return LoginView(
         authController: _authController,
-        onSuccess: () => setState(() => _authenticated = true),
+        onSuccess: () {
+          setState(() => _authenticated = true);
+          _syncService.syncAll(reason: 'login');
+        },
       );
     }
 
@@ -110,7 +147,7 @@ class _RootGateState extends State<RootGate> {
       apiClient: _apiClient,
       localDb: _localDb,
       authController: _authController,
-      onLogout: () => setState(() => _authenticated = false),
+      onLogout: _handleLogout,
     );
   }
 }
@@ -153,6 +190,7 @@ class _MainShellState extends State<MainShell> {
   late final SettingsController _settingsController;
   late final UsersController _usersController;
   late final ProctorStudentsController _proctorStudentsController;
+  NotificationsController? _notificationsController;
 
   @override
   void initState() {
@@ -207,6 +245,9 @@ class _MainShellState extends State<MainShell> {
     _settingsController = Get.put(SettingsController(api: widget.apiClient));
     _usersController = Get.put(
       UsersController(usersService: UsersService(api: widget.apiClient)),
+    );
+    _notificationsController = Get.put(
+      NotificationsController(api: widget.apiClient),
     );
   }
 
@@ -263,6 +304,12 @@ class _MainShellState extends State<MainShell> {
         break;
       case 'announcements':
         _openPage(AnnouncementsView(controller: _announcementsController));
+        break;
+      case 'notifications':
+        if (_notificationsController != null) {
+          _notificationsController!.loadNotifications();
+          _openPage(NotificationsView(controller: _notificationsController!));
+        }
         break;
       case 'complaints':
         _openPage(ComplaintsView(controller: _complaintsController));
@@ -508,6 +555,19 @@ class _MainShellState extends State<MainShell> {
                 onTap: () {
                   Navigator.pop(context);
                   _openPage(AuditLogsView(controller: _auditController));
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: const Text('18. Notifications'),
+                onTap: () {
+                  Navigator.pop(context);
+                  if (_notificationsController != null) {
+                    _notificationsController!.loadNotifications();
+                    _openPage(
+                      NotificationsView(controller: _notificationsController!),
+                    );
+                  }
                 },
               ),
               ListTile(

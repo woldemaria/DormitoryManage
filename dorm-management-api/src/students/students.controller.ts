@@ -1,9 +1,12 @@
 import {
   BadRequestException,
+  Body,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -23,6 +26,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { StudentsService } from './students.service.js';
+import { CreateStudentDto } from './dto/create-student.dto.js';
+import { UpdateStudentDto } from './dto/update-student.dto.js';
 import { runSql } from '../prisma/db-queries.js';
 import {
   parseCsvFile,
@@ -85,6 +90,73 @@ const photoUploadOptions = {
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
+
+  @Get()
+  @Roles('ADMIN', 'SUPERVISOR', 'PROCTOR')
+  async listStudents(
+    @Req() req: { user: { userId: string; role: string } },
+    @Query('search') search?: string,
+    @Query('departmentId') departmentId?: string,
+    @Query('yearOfStudy') yearOfStudy?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    if (req.user.role === 'PROCTOR') {
+      const parsedPage = page === undefined ? 1 : Number(page);
+      const parsedLimit = limit === undefined ? 20 : Number(limit);
+      if (
+        !Number.isInteger(parsedPage) || parsedPage < 1 ||
+        !Number.isInteger(parsedLimit) || parsedLimit < 1
+      ) {
+        throw new BadRequestException('page and limit must be positive integers');
+      }
+      return this.studentsService.findAssignedToProctor(req.user.userId, {
+        search,
+        page: parsedPage,
+        limit: parsedLimit,
+      });
+    }
+    return this.studentsService.findAll({
+      search,
+      departmentId,
+      yearOfStudy: yearOfStudy ? Number(yearOfStudy) : undefined,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  @Post()
+  @Roles('ADMIN', 'SUPERVISOR')
+  async createStudent(@Body() dto: CreateStudentDto) {
+    return this.studentsService.create(dto);
+  }
+
+  @Get(':id')
+  @Roles('ADMIN', 'SUPERVISOR', 'PROCTOR')
+  async getStudent(@Param('id') id: string) {
+    return this.studentsService.findOne(id);
+  }
+
+  @Get(':id/history')
+  @Roles('ADMIN', 'SUPERVISOR')
+  async studentHistory(@Param('id') id: string) {
+    return this.studentsService.history(id);
+  }
+
+  @Patch(':id')
+  @Roles('ADMIN', 'SUPERVISOR')
+  async updateStudent(
+    @Param('id') id: string,
+    @Body() dto: UpdateStudentDto,
+  ) {
+    return this.studentsService.update(id, dto);
+  }
+
+  @Delete(':id')
+  @Roles('ADMIN')
+  async deleteStudent(@Param('id') id: string) {
+    return this.studentsService.remove(id);
+  }
 
   @Get('assigned')
   @Roles('PROCTOR')

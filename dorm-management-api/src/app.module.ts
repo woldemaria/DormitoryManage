@@ -17,6 +17,7 @@ import { MaintenanceModule } from './maintenance/maintenance.module.js';
 import { ComplaintsModule } from './complaints/complaints.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { SettingsModule } from './settings/settings.module.js';
+import { SyncModule } from './sync/sync.module.js';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { SettingsModule } from './settings/settings.module.js';
     ComplaintsModule,
     ReportsModule,
     SettingsModule,
+    SyncModule,
   ],
   controllers: [AppController],
   providers: [AppService],

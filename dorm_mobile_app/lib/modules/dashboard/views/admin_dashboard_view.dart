@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../controllers/admin_dashboard_controller.dart';
 import '../../../core/network/api_client.dart';
 import '../../../widgets/profile_avatar.dart';
+import '../../../services/offline_sync_ui.dart';
 
 class DashboardShortcut {
   final String title;
@@ -138,6 +139,10 @@ class AdminDashboardView extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Admin Dashboard'),
         actions: [
+          const Padding(
+            padding: EdgeInsets.only(right: 4),
+            child: OfflineStatusChip(),
+          ),
           IconButton(
             onPressed: controller.refreshSummary,
             icon: const Icon(Icons.refresh),
@@ -150,11 +155,15 @@ class AdminDashboardView extends StatelessWidget {
             ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: controller.refreshSummary,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+      body: Column(
+        children: [
+          const OfflineSyncBanner(),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: controller.refreshSummary,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
             Card(
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -307,7 +316,10 @@ class AdminDashboardView extends StatelessWidget {
           ],
         ),
       ),
-    );
+        ),
+      ],
+    ),
+  );
   }
 }
 

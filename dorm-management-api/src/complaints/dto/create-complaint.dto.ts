@@ -1,8 +1,10 @@
 import { IsOptional, IsString, MinLength } from 'class-validator';
 
 export class CreateComplaintDto {
+  // Optional: STUDENT users default to their own profile (validated server-side).
+  @IsOptional()
   @IsString()
-  studentId!: string;
+  studentId?: string;
 
   @IsOptional()
   @IsString()
@@ -10,7 +12,7 @@ export class CreateComplaintDto {
   subject?: string;
 
   @IsString()
-  @MinLength(5)
+  @MinLength(3)
   description!: string;
 
   @IsOptional()

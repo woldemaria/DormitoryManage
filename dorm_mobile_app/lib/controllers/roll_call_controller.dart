@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 
 import '../services/auth_session_service.dart';
+import '../services/connectivity_service.dart';
+import '../services/sync_service.dart';
 
 class RollCallController extends GetxController {
   static const String baseUrl = 'http://127.0.0.1:3000';
@@ -15,6 +17,14 @@ class RollCallController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxBool isSubmitting = false.obs;
   final RxString blockFilter = ''.obs;
+  final RxBool isUsingCachedData = false.obs;
+
+  SyncService? get _sync =>
+      Get.isRegistered<SyncService>() ? Get.find<SyncService>() : null;
+  ConnectivityService? get _connectivity =>
+      Get.isRegistered<ConnectivityService>()
+          ? Get.find<ConnectivityService>()
+          : null;
 
   String get _bearerToken {
     if (!Get.isRegistered<AuthSessionService>()) return '';
@@ -63,13 +73,51 @@ class RollCallController extends GetxController {
           : <Map<String, dynamic>>[];
 
       sessions.assignAll(parsed);
+      isUsingCachedData.value = false;
       if (activeSession.value == null && parsed.isNotEmpty) {
         selectSession(parsed.first);
       }
     } catch (e) {
-      Get.snackbar('Roll-call error', e.toString());
+      // Offline: serve the cached sessions from SQLite.
+      final cached = await _readCachedSessions();
+      if (cached.isNotEmpty) {
+        sessions.assignAll(cached);
+        isUsingCachedData.value = true;
+        if (activeSession.value == null) {
+          selectSession(cached.first);
+        }
+      } else {
+        Get.snackbar('Roll-call error', e.toString());
+      }
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _readCachedSessions() async {
+    final sync = _sync;
+    if (sync == null) return const [];
+    try {
+      final rows = await sync.localDb.readTable(
+        'cached_attendance_sessions',
+        orderBy: 'attendance_date DESC',
+      );
+      return rows
+          .map(
+            (r) => <String, dynamic>{
+              'id': (r['id'] ?? '').toString(),
+              'title': r['title']?.toString() ?? 'Attendance',
+              'attendanceType': r['attendance_type']?.toString(),
+              'attendanceDate': r['attendance_date']?.toString(),
+              'startTime': r['start_time']?.toString(),
+              'status': r['status']?.toString() ?? 'SCHEDULED',
+              'buildingCode': r['building_code']?.toString(),
+              'students': const [],
+            },
+          )
+          .toList();
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -103,12 +151,27 @@ class RollCallController extends GetxController {
     final sessionId = '${session['id'] ?? ''}';
     if (sessionId.isEmpty) return;
 
+    final status = '${session['status'] ?? 'OPEN'}';
+    if (status != 'OPEN') {
+      Get.snackbar(
+        'Session not open',
+        'Attendance can only be recorded while the session is OPEN (current: $status)',
+      );
+      return;
+    }
+
+    final records = statuses.entries
+        .map((e) => {'studentId': e.key, 'status': e.value})
+        .toList();
+
+    final online = _connectivity?.isOnline.value ?? true;
+    if (!online) {
+      await _queueOffline(sessionId, records);
+      return;
+    }
+
     isSubmitting.value = true;
     try {
-      final records = statuses.entries
-          .map((e) => {'studentId': e.key, 'status': e.value})
-          .toList();
-
       final res = await http.post(
         Uri.parse('$baseUrl/attendance/sessions/$sessionId/records'),
         headers: {
@@ -119,14 +182,52 @@ class RollCallController extends GetxController {
       );
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw Exception('Submit failed (${res.statusCode}): ${res.body}');
+        // 400/403/409 etc. are genuine server rejections — surface the error
+        // instead of silently queueing an invalid operation.
+        if (res.statusCode < 500 && res.statusCode != 408) {
+          throw Exception('Submit failed (${res.statusCode}): ${res.body}');
+        }
+        await _queueOffline(sessionId, records);
+        return;
       }
 
       Get.snackbar('Roll call saved', 'Submitted ${records.length} records');
+      await _sync?.syncAll(reason: 'roll-call-submitted');
     } catch (e) {
-      Get.snackbar('Submit failed', e.toString());
+      // Network error -> fall back to offline queue so nothing is lost.
+      if (e is Exception && e.toString().contains('Submit failed (')) {
+        Get.snackbar('Submit failed', e.toString());
+        return;
+      }
+      await _queueOffline(sessionId, records);
     } finally {
       isSubmitting.value = false;
     }
+  }
+
+  Future<void> _queueOffline(
+    String sessionId,
+    List<Map<String, dynamic>> records,
+  ) async {
+    final sync = _sync;
+    if (sync == null) {
+      Get.snackbar('Offline', 'Local queue unavailable — records not saved');
+      return;
+    }
+    // One operation per (session, student) — idempotent, retried with backoff.
+    for (final r in records) {
+      await sync.enqueue(
+        operationType: 'ATTENDANCE_RECORD',
+        payload: {
+          'sessionId': sessionId,
+          'studentId': r['studentId'],
+          'status': r['status'],
+        },
+      );
+    }
+    Get.snackbar(
+      'Saved offline',
+      '${records.length} attendance record(s) queued — will sync when online',
+    );
   }
 }
