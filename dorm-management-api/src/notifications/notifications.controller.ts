@@ -13,7 +13,7 @@ import { NotificationsService } from './notifications.service.js';
 export class NotificationsController {
   constructor(private readonly service: NotificationsService) {}
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Post('announcements')
   createAnnouncement(@Body() dto: CreateAnnouncementDto, @Req() req: { user: { userId: string } }) {
     return this.service.createAnnouncement(dto, req.user.userId);

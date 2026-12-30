@@ -23,7 +23,7 @@ export class MaintenanceController {
     return this.service.create(dto, req.user?.userId ?? req.user?.sub ?? req.user?.id);
   }
 
-  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR', 'MAINTENANCE_STAFF')
+  @Roles('STUDENT', 'ADMIN', 'SUPERVISOR', 'PROCTOR')
   @Get()
   @ApiQuery({ name: 'category', required: false })
   @ApiQuery({ name: 'status', required: false })
@@ -36,13 +36,13 @@ export class MaintenanceController {
     return this.service.list(category, status, userId, req.user?.role);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Patch(':id/assign')
   assign(@Param('id') id: string, @Body() dto: AssignMaintenanceDto) {
     return this.service.assign(id, dto);
   }
 
-  @Roles('MAINTENANCE_STAFF', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'SUPERVISOR', 'ADMIN')
   @Patch(':id/status')
   updateStatus(
     @Param('id') id: string,
@@ -51,7 +51,7 @@ export class MaintenanceController {
     return this.service.updateStatus(id, body.status);
   }
 
-  @Roles('MAINTENANCE_STAFF', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'SUPERVISOR', 'ADMIN')
   @Patch(':id/complete')
   complete(@Param('id') id: string) {
     return this.service.complete(id);

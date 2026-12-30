@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../../audit/controllers/audit_logs_controller.dart';
 import '../../audit/views/audit_logs_view.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -87,9 +88,12 @@ class _SettingsViewState extends State<SettingsView> {
             child: Obx(
               () => SwitchListTile(
                 title: const Text('Offline sqflite Cache'),
-                subtitle: const Text('Use local student_cache when API is unreachable'),
+                subtitle: const Text(
+                  'Use local student_cache when API is unreachable',
+                ),
                 value: widget.controller.offlineCacheEnabled.value,
-                onChanged: (v) => widget.controller.offlineCacheEnabled.value = v,
+                onChanged: (v) =>
+                    widget.controller.offlineCacheEnabled.value = v,
               ),
             ),
           ),
@@ -120,7 +124,8 @@ class _SettingsViewState extends State<SettingsView> {
                 widget.auditController.fetchLogs();
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => AuditLogsView(controller: widget.auditController),
+                    builder: (_) =>
+                        AuditLogsView(controller: widget.auditController),
                   ),
                 );
               },

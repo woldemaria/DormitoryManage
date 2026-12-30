@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
@@ -6,24 +7,22 @@ import 'package:flutter/foundation.dart'
 final String _defaultApiBaseUrl = kIsWeb
     ? 'http://127.0.0.1:3000'
     : defaultTargetPlatform == TargetPlatform.android
-        ? 'http://10.0.2.2:3000'
-        : 'http://127.0.0.1:3000';
+    ? 'http://10.0.2.2:3000'
+    : 'http://127.0.0.1:3000';
 
 class ApiClient {
   final Dio dio;
   FutureOr<void> Function()? onUnauthorized;
   bool _handlingUnauthorized = false;
 
-  ApiClient({
-    String? baseUrl,
-    this.onUnauthorized,
-  })  : dio = Dio(
-          BaseOptions(
-            baseUrl: baseUrl ?? _defaultApiBaseUrl,
-            connectTimeout: const Duration(seconds: 10),
-            receiveTimeout: const Duration(seconds: 15),
-          ),
-        ) {
+  ApiClient({String? baseUrl, this.onUnauthorized})
+    : dio = Dio(
+        BaseOptions(
+          baseUrl: baseUrl ?? _defaultApiBaseUrl,
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 15),
+        ),
+      ) {
     dio.interceptors.add(
       InterceptorsWrapper(
         onError: (error, handler) async {

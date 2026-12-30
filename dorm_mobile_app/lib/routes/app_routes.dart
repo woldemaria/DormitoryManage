@@ -10,9 +10,7 @@ abstract class AppRoutes {
 class StudentDashboardBinding extends Bindings {
   @override
   void dependencies() {
-    Get.lazyPut<StudentDashboardController>(
-      StudentDashboardController.new,
-    );
+    Get.lazyPut<StudentDashboardController>(StudentDashboardController.new);
   }
 }
 

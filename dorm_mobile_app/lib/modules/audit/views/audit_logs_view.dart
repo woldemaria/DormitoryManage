@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/audit_logs_controller.dart';
 
 class AuditLogsView extends StatelessWidget {
@@ -76,7 +77,9 @@ class AuditLogsView extends StatelessWidget {
                         title: Text(action.isEmpty ? 'AUDIT_EVENT' : action),
                         subtitle: Text('$entity • $entityId\nActor: $actorId'),
                         trailing: Text(
-                          createdAt.length >= 10 ? createdAt.substring(0, 10) : createdAt,
+                          createdAt.length >= 10
+                              ? createdAt.substring(0, 10)
+                              : createdAt,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),

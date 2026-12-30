@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 
 class LeavesController extends GetxController {
@@ -84,10 +85,7 @@ class LeavesController extends GetxController {
     error.value = null;
     final status = approved ? 'APPROVED' : 'REJECTED';
     try {
-      await api.dio.patch(
-        '/leaves/$id/status',
-        data: {'status': status},
-      );
+      await api.dio.patch('/leaves/$id/status', data: {'status': status});
       await loadLeaves();
       return true;
     } on DioException catch (e) {
@@ -103,7 +101,8 @@ class LeavesController extends GetxController {
     if (statusFilter.value == 'ALL') return leaves;
     return leaves.where((item) {
       final row = item as Map;
-      return (row['status'] ?? '').toString().toUpperCase() == statusFilter.value;
+      return (row['status'] ?? '').toString().toUpperCase() ==
+          statusFilter.value;
     }).toList();
   }
 

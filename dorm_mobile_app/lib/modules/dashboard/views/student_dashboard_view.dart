@@ -42,7 +42,9 @@ class StudentDashboardView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final displayEmail = email.trim().isEmpty ? 'Student Account' : email.trim();
+    final displayEmail = email.trim().isEmpty
+        ? 'Student Account'
+        : email.trim();
     final url = avatarUrl?.trim() ?? '';
     final hasNetworkAvatar =
         url.startsWith('http://') || url.startsWith('https://');
@@ -96,10 +98,10 @@ class StudentDashboardView extends StatelessWidget {
                                   },
                                   errorBuilder: (context, error, stackTrace) =>
                                       _AvatarFallback(
-                                    initials: _initials(displayEmail),
-                                    bg: scheme.primary,
-                                    fg: scheme.onPrimary,
-                                  ),
+                                        initials: _initials(displayEmail),
+                                        bg: scheme.primary,
+                                        fg: scheme.onPrimary,
+                                      ),
                                 )
                               : _AvatarFallback(
                                   initials: _initials(displayEmail),
@@ -141,11 +143,11 @@ class StudentDashboardView extends StatelessWidget {
                           displayEmail,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: scheme.onPrimaryContainer,
-                                  ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onPrimaryContainer,
+                              ),
                         ),
                         const SizedBox(height: 6),
                         Container(
@@ -159,9 +161,7 @@ class StudentDashboardView extends StatelessWidget {
                           ),
                           child: Text(
                             'Role: $role',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
+                            style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(
                                   fontWeight: FontWeight.w700,
                                   color: scheme.primary,
@@ -179,9 +179,9 @@ class StudentDashboardView extends StatelessWidget {
           Text(
             'Services',
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurfaceVariant,
-                ),
+              fontWeight: FontWeight.w700,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 8),
           _ServiceTile(
@@ -277,8 +277,10 @@ class _ServiceTile extends StatelessWidget {
           side: BorderSide(color: scheme.outlineVariant),
         ),
         child: ListTile(
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 6,
+          ),
           leading: CircleAvatar(
             backgroundColor: scheme.secondaryContainer,
             foregroundColor: scheme.onSecondaryContainer,

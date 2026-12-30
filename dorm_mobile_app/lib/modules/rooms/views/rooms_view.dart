@@ -56,7 +56,10 @@ class RoomsView extends StatelessWidget {
                   ),
                   items: const [
                     DropdownMenuItem(value: 'Single', child: Text('Single')),
-                    DropdownMenuItem(value: 'Standard', child: Text('Standard')),
+                    DropdownMenuItem(
+                      value: 'Standard',
+                      child: Text('Standard'),
+                    ),
                     DropdownMenuItem(value: 'Suite', child: Text('Suite')),
                   ],
                   onChanged: (value) {
@@ -90,11 +93,16 @@ class RoomsView extends StatelessWidget {
     final roomNumber = numberCtrl.text.trim();
     final capacity = int.tryParse(capacityCtrl.text.trim());
 
-    if (floorId.isEmpty || roomNumber.isEmpty || capacity == null ||
-        capacity < 1 || capacity > 20) {
+    if (floorId.isEmpty ||
+        roomNumber.isEmpty ||
+        capacity == null ||
+        capacity < 1 ||
+        capacity > 20) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter a valid Floor ID, Room Number and Capacity (1–20).'),
+          content: Text(
+            'Enter a valid Floor ID, Room Number and Capacity (1–20).',
+          ),
         ),
       );
       return;
@@ -111,8 +119,9 @@ class RoomsView extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok ? 'Room created successfully' :
-              (controller.error.value ?? 'Failed to create room'),
+          ok
+              ? 'Room created successfully'
+              : (controller.error.value ?? 'Failed to create room'),
         ),
       ),
     );
@@ -165,27 +174,22 @@ class RoomsView extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok ? 'Bed status updated to $status' :
-              (controller.error.value ?? 'Failed to update bed status'),
+          ok
+              ? 'Bed status updated to $status'
+              : (controller.error.value ?? 'Failed to update bed status'),
         ),
       ),
     );
   }
 
-  Widget _buildBedTile(
-    BuildContext context,
-    Map bed,
-  ) {
+  Widget _buildBedTile(BuildContext context, Map bed) {
     final bedId = (bed['id'] ?? '').toString();
     final bedNumber = (bed['bed_number'] ?? '').toString();
     final status = (bed['status'] ?? 'AVAILABLE').toString().toUpperCase();
 
     return ListTile(
       dense: true,
-      leading: CircleAvatar(
-        radius: 17,
-        child: const Icon(Icons.bed, size: 18),
-      ),
+      leading: CircleAvatar(radius: 17, child: const Icon(Icons.bed, size: 18)),
       title: Text(
         'Bed $bedNumber',
         style: const TextStyle(fontWeight: FontWeight.w600),
@@ -205,22 +209,10 @@ class RoomsView extends StatelessWidget {
           }
         },
         itemBuilder: (_) => const [
-          PopupMenuItem(
-            value: 'AVAILABLE',
-            child: Text('Mark Available'),
-          ),
-          PopupMenuItem(
-            value: 'OCCUPIED',
-            child: Text('Mark Occupied'),
-          ),
-          PopupMenuItem(
-            value: 'RESERVED',
-            child: Text('Mark Reserved'),
-          ),
-          PopupMenuItem(
-            value: 'MAINTENANCE',
-            child: Text('Mark Maintenance'),
-          ),
+          PopupMenuItem(value: 'AVAILABLE', child: Text('Mark Available')),
+          PopupMenuItem(value: 'OCCUPIED', child: Text('Mark Occupied')),
+          PopupMenuItem(value: 'RESERVED', child: Text('Mark Reserved')),
+          PopupMenuItem(value: 'MAINTENANCE', child: Text('Mark Maintenance')),
         ],
       ),
     );
@@ -259,9 +251,7 @@ class RoomsView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '${building.isEmpty ? 'Building' : building} • $type',
-              ),
+              Text('${building.isEmpty ? 'Building' : building} • $type'),
               const SizedBox(height: 5),
               Wrap(
                 spacing: 8,
@@ -360,8 +350,7 @@ class RoomsView extends StatelessWidget {
                 return const Center(child: CircularProgressIndicator());
               }
 
-              if (controller.error.value != null &&
-                  controller.rooms.isEmpty) {
+              if (controller.error.value != null && controller.rooms.isEmpty) {
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),

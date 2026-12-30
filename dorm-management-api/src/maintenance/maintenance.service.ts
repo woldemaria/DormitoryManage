@@ -68,9 +68,20 @@ export class MaintenanceService {
     const conditions: string[] = [];
     const params: unknown[] = [];
 
-    if (role === 'STUDENT' && userId) {
+    if (role === 'STUDENT') {
+      if (!userId) return [];
       params.push(userId);
       conditions.push(`(m.reported_by = $${params.length} OR s.user_id = $${params.length})`);
+    } else if (role === 'PROCTOR') {
+      if (!userId) return [];
+      params.push(userId);
+      conditions.push(`EXISTS (
+        SELECT 1
+        FROM proctor_building_assignments pba
+        WHERE pba.proctor_id = $${params.length}::uuid
+          AND pba.building_id = f.building_id
+          AND pba.is_active = TRUE
+      )`);
     }
     if (category) {
       params.push(category);

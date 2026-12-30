@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 
 class StudentAllocationItem {
@@ -66,10 +67,12 @@ class AllocationController extends GetxController {
     final q = searchQuery.value.trim().toLowerCase();
     if (q.isEmpty) return students;
     return students
-        .where((s) =>
-            s.studentId.toLowerCase().contains(q) ||
-            s.fullName.toLowerCase().contains(q) ||
-            s.department.toLowerCase().contains(q))
+        .where(
+          (s) =>
+              s.studentId.toLowerCase().contains(q) ||
+              s.fullName.toLowerCase().contains(q) ||
+              s.department.toLowerCase().contains(q),
+        )
         .toList();
   }
 
@@ -140,8 +143,10 @@ class AllocationController extends GetxController {
       selectedStudent.value = updated;
       if (current.status != 'Already Allocated') {
         allocatedCount.value += 1;
-        pendingCount.value =
-            (pendingCount.value - 1).clamp(0, totalStudents.value);
+        pendingCount.value = (pendingCount.value - 1).clamp(
+          0,
+          totalStudents.value,
+        );
       }
     }
     Get.snackbar('Allocation', 'Room allocated for ${current.fullName}');

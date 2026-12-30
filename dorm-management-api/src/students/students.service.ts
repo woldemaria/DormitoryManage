@@ -155,6 +155,71 @@ export class StudentsService {
     return { items, total, page, limit };
   }
 
+  async findAssignedToProctor(
+    proctorId: string,
+    query: { search?: string; page?: number; limit?: number },
+  ) {
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+    const offset = (page - 1) * limit;
+
+    const params: unknown[] = [proctorId];
+    let searchClause = '';
+
+    if (query.search?.trim()) {
+      params.push(`%${query.search.trim()}%`);
+      const n = params.length;
+      searchClause =
+        `AND (s.student_id ILIKE $${n} OR s.full_name ILIKE $${n})`;
+    }
+
+    const scope = `
+      FROM students s
+      INNER JOIN departments d ON d.id = s.department_id
+      INNER JOIN allocations a
+        ON a.student_id = s.id AND a.status = 'ACTIVE'
+      INNER JOIN beds bd ON bd.id = a.bed_id
+      INNER JOIN rooms r ON r.id = bd.room_id
+      INNER JOIN floors f ON f.id = r.floor_id
+      INNER JOIN buildings b ON b.id = f.building_id
+      WHERE EXISTS (
+        SELECT 1
+        FROM proctor_building_assignments pba
+        WHERE pba.proctor_id = $1::uuid
+          AND pba.building_id = b.id
+          AND pba.is_active = TRUE
+      )
+      ${searchClause}
+    `;
+
+    const countRows = await runSql(
+      `SELECT COUNT(DISTINCT s.id)::int AS total ${scope}`,
+      params,
+    );
+    const total = Number(countRows[0]?.['total'] ?? 0);
+
+    const dataParams = [...params, limit, offset];
+    const items = await runSql(
+      `SELECT DISTINCT ON (s.id)
+         s.id,
+         s.student_id,
+         s.full_name,
+         d.name AS department,
+         s.year_of_study,
+         s.gender,
+         r.room_number,
+         b.name AS building_name,
+         a.allocated_at
+       ${scope}
+       ORDER BY s.id, a.allocated_at DESC
+       LIMIT $${dataParams.length - 1}
+       OFFSET $${dataParams.length}`,
+      dataParams,
+    );
+
+    return { items, total, page, limit };
+  }
+
   async findOne(id: string) {
     const rows = await runSql(
       `SELECT s.id, s.student_id, s.full_name, s.phone, s.department_id,

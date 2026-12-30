@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/buildings_controller.dart';
 
 class BuildingsView extends StatelessWidget {
@@ -29,7 +30,9 @@ class BuildingsView extends StatelessWidget {
                 ),
                 TextField(
                   controller: codeCtrl,
-                  decoration: const InputDecoration(labelText: 'Code (e.g. BLK-A)'),
+                  decoration: const InputDecoration(
+                    labelText: 'Code (e.g. BLK-A)',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
@@ -52,7 +55,9 @@ class BuildingsView extends StatelessWidget {
                 TextField(
                   controller: capCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Total Capacity'),
+                  decoration: const InputDecoration(
+                    labelText: 'Total Capacity',
+                  ),
                 ),
               ],
             ),
@@ -134,7 +139,8 @@ class BuildingsView extends StatelessWidget {
               if (controller.isLoading.value) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (controller.error.value != null && controller.buildings.isEmpty) {
+              if (controller.error.value != null &&
+                  controller.buildings.isEmpty) {
                 return Center(child: Text(controller.error.value!));
               }
               final items = controller.filteredBuildings;

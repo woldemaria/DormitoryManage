@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/complaints_controller.dart';
 
 class ComplaintsView extends StatelessWidget {
@@ -31,8 +32,14 @@ class ComplaintsView extends StatelessWidget {
                   decoration: const InputDecoration(labelText: 'Category'),
                   items: const [
                     DropdownMenuItem(value: 'NOISE', child: Text('Noise')),
-                    DropdownMenuItem(value: 'SANITATION', child: Text('Sanitation')),
-                    DropdownMenuItem(value: 'ROOMMATE', child: Text('Roommate')),
+                    DropdownMenuItem(
+                      value: 'SANITATION',
+                      child: Text('Sanitation'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'ROOMMATE',
+                      child: Text('Roommate'),
+                    ),
                     DropdownMenuItem(value: 'GENERAL', child: Text('General')),
                   ],
                   onChanged: (v) {
@@ -143,7 +150,12 @@ class ComplaintsView extends StatelessWidget {
               () => Wrap(
                 spacing: 8,
                 children: [
-                  for (final f in const ['ALL', 'OPEN', 'IN_REVIEW', 'RESOLVED'])
+                  for (final f in const [
+                    'ALL',
+                    'OPEN',
+                    'IN_REVIEW',
+                    'RESOLVED',
+                  ])
                     ChoiceChip(
                       label: Text(f),
                       selected: controller.statusFilter.value == f,
@@ -197,10 +209,14 @@ class ComplaintsView extends StatelessWidget {
                         ),
                         trailing: status != 'RESOLVED' && id.isNotEmpty
                             ? FilledButton.tonal(
-                                onPressed: () => _openResolveDialog(context, id),
+                                onPressed: () =>
+                                    _openResolveDialog(context, id),
                                 child: const Text('Resolve'),
                               )
-                            : const Icon(Icons.check_circle, color: Colors.green),
+                            : const Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                              ),
                       ),
                     );
                   },

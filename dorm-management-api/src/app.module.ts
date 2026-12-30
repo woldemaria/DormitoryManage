@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DepartmentsModule } from './departments/departments.module.js';
+import { UsersModule } from './users/users.module.js';
 import { StudentsModule } from './students/students.module.js';
 import { DormitoryModule } from './dormitory/dormitory.module.js';
 import { AllocationsModule } from './allocations/allocations.module.js';
@@ -20,6 +21,7 @@ import { SettingsModule } from './settings/settings.module.js';
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     AuthModule,
+    UsersModule,
     DepartmentsModule,
     StudentsModule,
     DormitoryModule,

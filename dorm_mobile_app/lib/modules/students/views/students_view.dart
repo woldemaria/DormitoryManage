@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/students_controller.dart';
 
 class StudentsView extends StatelessWidget {
@@ -114,7 +115,9 @@ class StudentsView extends StatelessWidget {
             ),
           ),
           Obx(() {
-            if (!controller.isOfflineCache.value) return const SizedBox.shrink();
+            if (!controller.isOfflineCache.value) {
+              return const SizedBox.shrink();
+            }
             return Container(
               width: double.infinity,
               margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -131,7 +134,8 @@ class StudentsView extends StatelessWidget {
               if (controller.isLoading.value) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (controller.error.value != null && controller.students.isEmpty) {
+              if (controller.error.value != null &&
+                  controller.students.isEmpty) {
                 return Center(child: Text(controller.error.value!));
               }
               final items = controller.filteredStudents;

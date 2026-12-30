@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
 
+import '../../../services/auth_session_service.dart';
+
 import '../../../core/network/api_client.dart';
 
 class AuthController extends GetxController {
@@ -82,15 +84,34 @@ class AuthController extends GetxController {
         return false;
       }
 
-      accessToken.value = token;
-      api.dio.options.headers['Authorization'] = 'Bearer $token';
-
       final rawRole = data is Map
           ? (data['user'] is Map
                 ? (data['user']['role'] ?? data['role'])
                 : data['role'])
           : null;
-      userRole.value = (rawRole ?? '').toString().trim().toUpperCase();
+
+      final resolvedRole = (rawRole ?? '').toString().trim().toUpperCase();
+
+      if (resolvedRole.isEmpty) {
+        error.value = 'Login response does not contain a valid user role';
+        return false;
+      }
+
+      accessToken.value = token;
+      userRole.value = resolvedRole;
+      api.dio.options.headers['Authorization'] = 'Bearer $token';
+
+      if (!Get.isRegistered<AuthSessionService>()) {
+        Get.put<AuthSessionService>(
+          AuthSessionService(),
+          permanent: true,
+        );
+      }
+
+      Get.find<AuthSessionService>().setSession(
+        accessToken: token,
+        userRole: resolvedRole,
+      );
 
       if (data is Map && data['user'] is Map) {
         final user = data['user'] as Map;

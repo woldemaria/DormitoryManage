@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/attendance_controller.dart';
 
 class AttendanceView extends StatelessWidget {
@@ -38,18 +39,9 @@ class AttendanceView extends StatelessWidget {
                     prefixIcon: Icon(Icons.fact_check_outlined),
                   ),
                   items: const [
-                    DropdownMenuItem(
-                      value: 'PRESENT',
-                      child: Text('Present'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'LATE',
-                      child: Text('Late'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'ABSENT',
-                      child: Text('Absent'),
-                    ),
+                    DropdownMenuItem(value: 'PRESENT', child: Text('Present')),
+                    DropdownMenuItem(value: 'LATE', child: Text('Late')),
+                    DropdownMenuItem(value: 'ABSENT', child: Text('Absent')),
                     DropdownMenuItem(
                       value: 'ON_LEAVE',
                       child: Text('On Leave'),
@@ -159,9 +151,7 @@ class AttendanceView extends StatelessWidget {
           Expanded(
             child: Obx(() {
               if (controller.isLoading.value) {
-                return const Center(
-                  child: CircularProgressIndicator(),
-                );
+                return const Center(child: CircularProgressIndicator());
               }
 
               if (controller.error.value != null &&
@@ -199,16 +189,11 @@ class AttendanceView extends StatelessWidget {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (_, index) {
                     final row = items[index];
-                    final studentId =
-                        (row['student_id'] ?? '').toString();
-                    final name =
-                        (row['student_name'] ?? '').toString();
-                    final status =
-                        (row['status'] ?? 'PRESENT').toString();
-                    final timestamp =
-                        (row['timestamp'] ?? '').toString();
-                    final notes =
-                        (row['notes'] ?? '').toString();
+                    final studentId = (row['student_id'] ?? '').toString();
+                    final name = (row['student_name'] ?? '').toString();
+                    final status = (row['status'] ?? 'PRESENT').toString();
+                    final timestamp = (row['timestamp'] ?? '').toString();
+                    final notes = (row['notes'] ?? '').toString();
 
                     final color = switch (status) {
                       'PRESENT' => Colors.green,
@@ -222,10 +207,7 @@ class AttendanceView extends StatelessWidget {
                       child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: color.withValues(alpha: 0.12),
-                          child: Icon(
-                            Icons.fact_check_outlined,
-                            color: color,
-                          ),
+                          child: Icon(Icons.fact_check_outlined, color: color),
                         ),
                         title: Text(
                           name.isEmpty

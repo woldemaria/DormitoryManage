@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/maintenance_controller.dart';
 
 class MaintenanceView extends StatelessWidget {
@@ -32,7 +33,9 @@ class MaintenanceView extends StatelessWidget {
                 ),
                 TextField(
                   controller: issueCtrl,
-                  decoration: const InputDecoration(labelText: 'Issue Description'),
+                  decoration: const InputDecoration(
+                    labelText: 'Issue Description',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
@@ -110,7 +113,12 @@ class MaintenanceView extends StatelessWidget {
               () => Wrap(
                 spacing: 8,
                 children: [
-                  for (final f in const ['ALL', 'OPEN', 'IN_PROGRESS', 'RESOLVED'])
+                  for (final f in const [
+                    'ALL',
+                    'OPEN',
+                    'IN_PROGRESS',
+                    'RESOLVED',
+                  ])
                     ChoiceChip(
                       label: Text(f),
                       selected: controller.statusFilter.value == f,
@@ -125,7 +133,8 @@ class MaintenanceView extends StatelessWidget {
               if (controller.isLoading.value) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (controller.error.value != null && controller.tickets.isEmpty) {
+              if (controller.error.value != null &&
+                  controller.tickets.isEmpty) {
                 return Center(child: Text(controller.error.value!));
               }
               final items = controller.filteredTickets;
@@ -157,14 +166,18 @@ class MaintenanceView extends StatelessWidget {
                         trailing: status != 'RESOLVED' && id.isNotEmpty
                             ? PopupMenuButton<String>(
                                 onSelected: (nextStatus) async {
-                                  final ok = await controller.updateStatus(id, nextStatus);
+                                  final ok = await controller.updateStatus(
+                                    id,
+                                    nextStatus,
+                                  );
                                   if (!context.mounted) return;
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
                                         ok
                                             ? 'Marked $nextStatus'
-                                            : (controller.error.value ?? 'Update failed'),
+                                            : (controller.error.value ??
+                                                  'Update failed'),
                                       ),
                                     ),
                                   );
@@ -180,7 +193,10 @@ class MaintenanceView extends StatelessWidget {
                                   ),
                                 ],
                               )
-                            : const Icon(Icons.check_circle, color: Colors.green),
+                            : const Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                              ),
                       ),
                     );
                   },

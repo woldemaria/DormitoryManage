@@ -8,10 +8,8 @@ async function seed() {
   try {
     const roles = [
       'ADMIN',
-      'DIRECTOR',
       'SUPERVISOR',
-      'ATTENDANCE_OFFICER',
-      'MAINTENANCE_STAFF',
+      'PROCTOR',
       'STUDENT',
     ];
     for (const role of roles) {
@@ -32,13 +30,18 @@ async function seed() {
       [adminEmail, passwordHash],
     );
 
-    const deptRows = await runSql(
-      `INSERT INTO departments (code, name)
-       VALUES ('CS', 'Computer Science')
-       ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name
-       RETURNING id`,
-    );
-    const deptId = deptRows[0]?.['id'];
+    const depts = [
+      ['CS', 'Computer Science'],
+      ['MEE', 'Mechanical Engineering'],
+      ['CHE', 'Chemical Engineering'],
+    ];
+    for (const [code, name] of depts) {
+      await runSql(
+        `INSERT INTO departments (code, name) VALUES ($1, $2)
+         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name`,
+        [code, name],
+      );
+    }
 
     const existingAy = await runSql(
       `SELECT id FROM academic_years WHERE is_current = TRUE LIMIT 1`,
@@ -53,52 +56,86 @@ async function seed() {
       academicYearId = ayRows[0]?.['id'];
     }
 
-    const bRows = await runSql(
-      `INSERT INTO buildings (name, code, gender)
-       VALUES ('Main Dormitory', 'BLDG-A', 'MALE')
-       ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name
-       RETURNING id`,
-    );
-    const buildingId = bRows[0]?.['id'];
+    const buildings = [
+      ['Main Hall', 'BLDG-A', 'MALE'],
+      ['Women Hall', 'BLDG-B', 'FEMALE'],
+      ['Mixed Hall', 'BLDG-C', undefined as unknown as string],
+      ['Overflow', 'BLDG-D', 'MALE'],
+    ];
 
-    if (buildingId) {
-      const fRows = await runSql(
-        `INSERT INTO floors (building_id, number)
-         VALUES ($1, 1)
-         ON CONFLICT (building_id, number) DO UPDATE SET number = EXCLUDED.number
+    const roomPlans: Record<string, Array<[string, string, number]>> = {
+      'BLDG-A': [
+        ['101', 'DOUBLE', 2],
+        ['102', 'DOUBLE', 2],
+        ['201', 'SINGLE', 1],
+        ['202', 'DOUBLE', 2],
+      ],
+      'BLDG-B': [
+        ['101', 'DOUBLE', 2],
+        ['102', 'SINGLE', 1],
+      ],
+      'BLDG-C': [
+        ['301', 'DOUBLE', 2],
+        ['302', 'DOUBLE', 2],
+      ],
+      'BLDG-D': [
+        ['401', 'DOUBLE', 2],
+      ],
+    };
+
+    for (const [name, code, gender] of buildings) {
+      const bRows = await runSql(
+        `INSERT INTO buildings (name, code, gender)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, gender = EXCLUDED.gender
          RETURNING id`,
-        [buildingId],
+        [name, code, gender],
       );
-      const floorId = fRows[0]?.['id'];
+      const buildingId = bRows[0]?.['id'];
+      if (!buildingId) continue;
 
-      if (floorId) {
+      for (const [roomNumber, roomType, capacity] of roomPlans[code] ?? []) {
+        const fRows = await runSql(
+          `INSERT INTO floors (building_id, number) VALUES ($1, 1)
+           ON CONFLICT (building_id, number) DO UPDATE SET number = EXCLUDED.number
+           RETURNING id`,
+          [buildingId],
+        );
+        const floorId = fRows[0]?.['id'];
+        if (!floorId) continue;
+
         const rRows = await runSql(
           `INSERT INTO rooms (floor_id, room_number, room_type, capacity)
-           VALUES ($1, '101', 'SINGLE', 1)
+           VALUES ($1, $2, $3, $4)
            ON CONFLICT (floor_id, room_number) DO UPDATE SET capacity = EXCLUDED.capacity
            RETURNING id`,
-          [floorId],
+          [floorId, roomNumber, roomType, capacity],
         );
         const roomId = rRows[0]?.['id'];
+        if (!roomId) continue;
 
-        if (roomId) {
+        for (let i = 1; i <= capacity; i++) {
           await runSql(
             `INSERT INTO beds (room_id, bed_number, status)
-             VALUES ($1, 'BED-1', 'AVAILABLE')
+             VALUES ($1, $2, 'AVAILABLE')
              ON CONFLICT (room_id, bed_number) DO NOTHING`,
-            [roomId],
+            [roomId, `BED-${i}`],
           );
         }
       }
     }
 
-    console.log('Seed completed:', { adminEmail, deptId, academicYearId });
+    console.log('Seed completed:', {
+      adminEmail,
+      academicYearId,
+      buildings: buildings.map((b) => b[1]),
+    });
   } finally {
     await closeDbClient();
   }
 }
 
 seed().catch((err) => {
-  console.error('Seed failed:', err);
+  console.error(err);
   process.exit(1);
 });

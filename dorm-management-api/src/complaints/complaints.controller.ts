@@ -20,14 +20,14 @@ export class ComplaintsController {
     return this.service.create(dto);
   }
 
-  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('STUDENT', 'ADMIN', 'SUPERVISOR', 'PROCTOR')
   @Get()
   list(@Req() req: { user: { userId?: string; sub?: string; id?: string; role: UserRole } }) {
     const userId = req.user?.userId ?? req.user?.sub ?? req.user?.id;
     return this.service.list(userId, req.user?.role);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Patch(':id/resolve')
   resolve(@Param('id') id: string, @Body() dto: ResolveComplaintDto) {
     return this.service.resolve(id, dto);

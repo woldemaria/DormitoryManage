@@ -28,4 +28,28 @@ class ApiEndpoints {
 
   static Uri attendanceSessionRecords(String sessionId) =>
       ApiConfig.uri('/attendance/sessions/$sessionId/records');
+
+  // Student import/export
+  static Uri studentsImportXlsx() => ApiConfig.uri('/students/import/xlsx');
+  static Uri studentsImportCsv() => ApiConfig.uri('/students/import/csv');
+  static Uri studentsExportXlsx() => ApiConfig.uri('/students/export/xlsx');
+  static Uri studentsExportCsv() => ApiConfig.uri('/students/export/csv');
+
+  // Building import/export
+  static Uri buildingsImportXlsx() =>
+      ApiConfig.uri('/dormitory/buildings/import/xlsx');
+  static Uri buildingsImportCsv() =>
+      ApiConfig.uri('/dormitory/buildings/import/csv');
+  static Uri buildingsExportXlsx() =>
+      ApiConfig.uri('/dormitory/buildings/export/xlsx');
+  static Uri buildingsExportCsv() =>
+      ApiConfig.uri('/dormitory/buildings/export/csv');
+
+  // Allocation import/export
+  static Uri allocationsImportXlsx() =>
+      ApiConfig.uri('/allocations/import/xlsx');
+  static Uri allocationsImportCsv() => ApiConfig.uri('/allocations/import/csv');
+  static Uri allocationsExportXlsx() =>
+      ApiConfig.uri('/allocations/export/xlsx');
+  static Uri allocationsExportCsv() => ApiConfig.uri('/allocations/export/csv');
 }

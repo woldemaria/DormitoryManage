@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/announcements_controller.dart';
 
 class AnnouncementsView extends StatelessWidget {
@@ -36,9 +37,15 @@ class AnnouncementsView extends StatelessWidget {
                   initialValue: audience,
                   decoration: const InputDecoration(labelText: 'Audience'),
                   items: const [
-                    DropdownMenuItem(value: 'ALL', child: Text('All Residents')),
+                    DropdownMenuItem(
+                      value: 'ALL',
+                      child: Text('All Residents'),
+                    ),
                     DropdownMenuItem(value: 'MALE', child: Text('Male Wings')),
-                    DropdownMenuItem(value: 'FEMALE', child: Text('Female Wings')),
+                    DropdownMenuItem(
+                      value: 'FEMALE',
+                      child: Text('Female Wings'),
+                    ),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => audience = v);

@@ -14,19 +14,19 @@ import { LeavesService } from './leaves.service.js';
 export class LeavesController {
   constructor(private readonly service: LeavesService) {}
 
-  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('STUDENT', 'ADMIN', 'SUPERVISOR')
   @Post()
   apply(@Body() dto: CreateLeaveDto) {
     return this.service.apply(dto);
   }
 
-  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('STUDENT', 'ADMIN', 'SUPERVISOR')
   @Get()
   list(@Req() req: { user: { userId: string; role: string } }) {
     return this.service.list(req.user.userId, req.user.role);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Patch(':id/status')
   reviewStatus(
     @Param('id') id: string,
@@ -36,7 +36,7 @@ export class LeavesController {
     return this.service.review(id, req.user.userId, dto);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Patch(':id/review')
   review(
     @Param('id') id: string,
@@ -46,13 +46,13 @@ export class LeavesController {
     return this.service.review(id, req.user.userId, dto);
   }
 
-  @Roles('ADMIN', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Patch(':id/return')
   markReturned(@Param('id') id: string) {
     return this.service.markReturned(id);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Get('overdue')
   overdue() {
     return this.service.overdueReturns();

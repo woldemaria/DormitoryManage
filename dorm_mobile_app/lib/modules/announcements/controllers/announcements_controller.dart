@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 
 class AnnouncementsController extends GetxController {
@@ -93,7 +94,8 @@ class AnnouncementsController extends GetxController {
     return <String, dynamic>{
       'id': (raw['id'] ?? '').toString(),
       'title': (raw['title'] ?? '').toString(),
-      'body': (raw['body'] ?? raw['content'] ?? raw['message'] ?? '').toString(),
+      'body': (raw['body'] ?? raw['content'] ?? raw['message'] ?? '')
+          .toString(),
       'audience': (raw['audience'] ?? 'ALL').toString().toUpperCase(),
       'priority': (raw['priority'] ?? 'NORMAL').toString().toUpperCase(),
       'created_at': (raw['created_at'] ?? raw['createdAt'] ?? '').toString(),

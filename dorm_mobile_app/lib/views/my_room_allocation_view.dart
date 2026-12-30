@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+
 import '../core/network/api_client.dart';
 
 class MyRoomAllocationView extends StatefulWidget {
@@ -58,7 +59,8 @@ class _MyRoomAllocationViewState extends State<MyRoomAllocationView> {
     }
 
     if (!mounted) return;
-    final msg = lastDioErr?.response?.data is Map &&
+    final msg =
+        lastDioErr?.response?.data is Map &&
             (lastDioErr!.response!.data as Map)['message'] != null
         ? (lastDioErr.response!.data as Map)['message'].toString()
         : (lastDioErr?.message ?? 'Could not load allocation');
@@ -90,32 +92,32 @@ class _MyRoomAllocationViewState extends State<MyRoomAllocationView> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(_error!, textAlign: TextAlign.center),
-                  ),
-                )
-              : _allocation == null
-                  ? const Center(child: Text('No room allocated yet.'))
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        Card(
-                          child: ListTile(
-                            leading: const Icon(Icons.bed),
-                            title: Text(
-                              'Room ${_pick(['room_number', 'roomNumber'])}'
-                              ' • Bed ${_pick(['bed_number', 'bedNumber'])}',
-                            ),
-                            subtitle: Text(
-                              'Block: ${_pick(['block_code', 'blockName', 'block_name'])}'
-                              ' • Status: ${_pick(['status'], fallback: 'ACTIVE')}',
-                            ),
-                          ),
-                        ),
-                      ],
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(_error!, textAlign: TextAlign.center),
+              ),
+            )
+          : _allocation == null
+          ? const Center(child: Text('No room allocated yet.'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.bed),
+                    title: Text(
+                      'Room ${_pick(['room_number', 'roomNumber'])}'
+                      ' • Bed ${_pick(['bed_number', 'bedNumber'])}',
                     ),
+                    subtitle: Text(
+                      'Block: ${_pick(['block_code', 'blockName', 'block_name'])}'
+                      ' • Status: ${_pick(['status'], fallback: 'ACTIVE')}',
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

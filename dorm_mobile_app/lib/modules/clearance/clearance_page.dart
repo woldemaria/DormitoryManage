@@ -1,14 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+
 import '../../core/network/api_client.dart';
 
 class ClearancePage extends StatefulWidget {
   final ApiClient apiClient;
 
-  const ClearancePage({
-    super.key,
-    required this.apiClient,
-  });
+  const ClearancePage({super.key, required this.apiClient});
 
   @override
   State<ClearancePage> createState() => _ClearancePageState();
@@ -82,8 +80,9 @@ class _ClearancePageState extends State<ClearancePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(msg),
-          backgroundColor:
-              status == 409 ? Colors.orange.shade800 : Colors.red.shade700,
+          backgroundColor: status == 409
+              ? Colors.orange.shade800
+              : Colors.red.shade700,
         ),
       );
     }
@@ -167,44 +166,44 @@ class _ClearancePageState extends State<ClearancePage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Text(_error!))
-              : RefreshIndicator(
-                  onRefresh: _loadPending,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: _items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, i) {
-                      final row = _items[i];
-                      final id = row['id'].toString();
-                      final studentId = row['student_id'].toString();
-                      final status = row['status'].toString();
-                      final reason = (row['reason'] ?? '').toString();
+          ? Center(child: Text(_error!))
+          : RefreshIndicator(
+              onRefresh: _loadPending,
+              child: ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: _items.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (_, i) {
+                  final row = _items[i];
+                  final id = row['id'].toString();
+                  final studentId = row['student_id'].toString();
+                  final status = row['status'].toString();
+                  final reason = (row['reason'] ?? '').toString();
 
-                      return Card(
-                        child: ListTile(
-                          title: Text('Student: $studentId'),
-                          subtitle: Text(
-                            'Status: $status${reason.isEmpty ? '' : ' • $reason'}',
+                  return Card(
+                    child: ListTile(
+                      title: Text('Student: $studentId'),
+                      subtitle: Text(
+                        'Status: $status${reason.isEmpty ? '' : ' • $reason'}',
+                      ),
+                      trailing: Wrap(
+                        spacing: 6,
+                        children: [
+                          FilledButton(
+                            onPressed: () => _approve(id, true),
+                            child: const Text('Approve'),
                           ),
-                          trailing: Wrap(
-                            spacing: 6,
-                            children: [
-                              FilledButton(
-                                onPressed: () => _approve(id, true),
-                                child: const Text('Approve'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () => _approve(id, false),
-                                child: const Text('Reject'),
-                              ),
-                            ],
+                          OutlinedButton(
+                            onPressed: () => _approve(id, false),
+                            child: const Text('Reject'),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
     );
   }
 }

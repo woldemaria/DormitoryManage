@@ -59,7 +59,10 @@ class StudentDashboardView extends GetView<StudentDashboardController> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(name, style: Theme.of(context).textTheme.titleMedium),
+                        Text(
+                          name,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                         Text((student?['studentId'] as String?) ?? ''),
                       ],
                     ),
@@ -69,11 +72,13 @@ class StudentDashboardView extends GetView<StudentDashboardController> {
                       onPressed: controller.isUploadingPhoto.value
                           ? null
                           : () => controller.pickAndUploadMyPhoto(
-                                source: ImageSource.gallery,
-                              ),
+                              source: ImageSource.gallery,
+                            ),
                       icon: const Icon(Icons.photo_camera),
                       label: Text(
-                        controller.isUploadingPhoto.value ? 'Uploading...' : 'Change Photo',
+                        controller.isUploadingPhoto.value
+                            ? 'Uploading...'
+                            : 'Change Photo',
                       ),
                     ),
                   ),
@@ -86,7 +91,9 @@ class StudentDashboardView extends GetView<StudentDashboardController> {
                 ListTile(
                   leading: const Icon(Icons.badge_outlined),
                   title: const Text('Department'),
-                  subtitle: Text((student?['department'] as String?) ?? 'Unassigned'),
+                  subtitle: Text(
+                    (student?['department'] as String?) ?? 'Unassigned',
+                  ),
                 ),
             ],
           );

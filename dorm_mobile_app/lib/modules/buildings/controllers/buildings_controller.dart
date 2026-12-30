@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 
 class BuildingsController extends GetxController {
@@ -84,7 +85,8 @@ class BuildingsController extends GetxController {
     if (genderFilter.value == 'ALL') return buildings;
     return buildings.where((item) {
       final row = item as Map;
-      return (row['gender'] ?? '').toString().toUpperCase() == genderFilter.value;
+      return (row['gender'] ?? '').toString().toUpperCase() ==
+          genderFilter.value;
     }).toList();
   }
 
@@ -98,8 +100,14 @@ class BuildingsController extends GetxController {
       'name': (raw['name'] ?? '').toString(),
       'gender': (raw['gender'] ?? 'MIXED').toString().toUpperCase(),
       'floors': toInt(raw['floor_count'] ?? raw['floors'], 0),
-      'capacity': toInt(raw['bed_count'] ?? raw['capacity'] ?? raw['total_beds'], 0),
-      'occupied': toInt(raw['occupied_bed_count'] ?? raw['occupied'] ?? raw['occupied_beds'], 0),
+      'capacity': toInt(
+        raw['bed_count'] ?? raw['capacity'] ?? raw['total_beds'],
+        0,
+      ),
+      'occupied': toInt(
+        raw['occupied_bed_count'] ?? raw['occupied'] ?? raw['occupied_beds'],
+        0,
+      ),
     };
   }
 }

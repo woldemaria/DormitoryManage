@@ -15,14 +15,14 @@ import { CheckInAttendanceDto } from './dto/check-in-attendance.dto.js';
 export class AttendanceController {
   constructor(private readonly service: AttendanceService) {}
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Post('sessions')
   createSession(@Body() dto: CreateSessionDto, @Req() req: { user: { userId: string } }) {
     return this.service.createSession(dto, req.user.userId);
   }
 
 
-  @Roles('ADMIN', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Post('check-in')
   checkIn(
     @Body() dto: CheckInAttendanceDto,
@@ -31,26 +31,26 @@ export class AttendanceController {
     return this.service.checkIn(dto, req.user.userId);
   }
 
-  @Roles('ADMIN', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Post('records')
   record(@Body() dto: RecordAttendanceDto, @Req() req: { user: { userId: string } }) {
     return this.service.record(dto, req.user.userId);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Post('sessions/:sessionId/detect-absents')
   detectAbsents(@Param('sessionId') sessionId: string) {
     return this.service.detectAbsents(sessionId);
   }
 
-  @Roles('STUDENT', 'ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('STUDENT', 'ADMIN', 'SUPERVISOR')
   @Get('me')
   me(@Req() req: { user?: { sub?: string; id?: string; userId?: string; role?: UserRole } }) {
     const userId = req.user?.userId ?? req.user?.sub ?? req.user?.id ?? req.user?.userId ?? '';
     return this.service.getMyAttendance(userId);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Get('report')
   @ApiQuery({ name: 'sessionId', required: false })
   report(@Query('sessionId') sessionId?: string) {

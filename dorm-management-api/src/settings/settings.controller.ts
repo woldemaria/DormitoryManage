@@ -13,7 +13,7 @@ import { SettingsService } from './settings.service.js';
 export class SettingsController {
   constructor(private readonly service: SettingsService) {}
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Get()
   getConfig() {
     return this.service.getConfig();
@@ -25,7 +25,7 @@ export class SettingsController {
     return this.service.upsertAcademicYear(dto);
   }
 
-  @Roles('ADMIN', 'DIRECTOR')
+  @Roles('ADMIN')
   @Get('audit-logs')
   @ApiQuery({ name: 'limit', required: false })
   auditLogs(@Query('limit') limit?: string) {

@@ -10,8 +10,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { mkdirSync } from 'fs';
@@ -19,7 +17,6 @@ import { extname, join } from 'path';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { JwtPayload } from './jwt.strategy.js';
 
 const avatarUploadOptions = {
   storage: diskStorage({
@@ -39,11 +36,7 @@ const avatarUploadOptions = {
 
 @Controller('auth')
 export class AuthController {
-  constructor(
-    private readonly authService: AuthService,
-    private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
-  ) {}
+  constructor(private readonly authService: AuthService) {}
 
   @Post('login')
   login(@Body() dto: LoginDto) {
@@ -75,24 +68,12 @@ export class AuthController {
   }
 
   @Post('refresh')
-  async refresh(@Body() body: { userId?: string; refreshToken: string }) {
-    if (!body?.refreshToken) {
+  async refresh(@Body() body: { refreshToken: string }) {
+    if (!body?.refreshToken || typeof body.refreshToken !== 'string') {
       throw new UnauthorizedException('Refresh token is required');
     }
 
-    let userId = body.userId;
-    if (!userId) {
-      try {
-        const payload = await this.jwtService.verifyAsync<JwtPayload>(body.refreshToken, {
-          secret: this.configService.get<string>('JWT_REFRESH_SECRET') ?? 'dev-refresh-secret',
-        });
-        userId = payload.sub;
-      } catch {
-        throw new UnauthorizedException('Invalid refresh token');
-      }
-    }
-
-    return this.authService.refresh(userId, body.refreshToken);
+    return this.authService.refresh(body.refreshToken);
   }
 
   @UseGuards(JwtAuthGuard)

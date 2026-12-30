@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/allocation_controller.dart';
 
 class AllocationView extends StatelessWidget {
@@ -19,11 +20,20 @@ class AllocationView extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  _SummaryCard(label: 'Total', value: '${c.totalStudents.value}'),
+                  _SummaryCard(
+                    label: 'Total',
+                    value: '${c.totalStudents.value}',
+                  ),
                   const SizedBox(width: 8),
-                  _SummaryCard(label: 'Allocated', value: '${c.allocatedCount.value}'),
+                  _SummaryCard(
+                    label: 'Allocated',
+                    value: '${c.allocatedCount.value}',
+                  ),
                   const SizedBox(width: 8),
-                  _SummaryCard(label: 'Pending', value: '${c.pendingCount.value}'),
+                  _SummaryCard(
+                    label: 'Pending',
+                    value: '${c.pendingCount.value}',
+                  ),
                   const SizedBox(width: 8),
                   _SummaryCard(
                     label: 'Rate',
@@ -59,7 +69,9 @@ class AllocationView extends StatelessWidget {
                       child: FilledButton.tonal(
                         onPressed: () => c.selectStudent(item),
                         child: Text(
-                          item.status == 'Already Allocated' ? 'View' : 'Allocate',
+                          item.status == 'Already Allocated'
+                              ? 'View'
+                              : 'Allocate',
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
@@ -85,14 +97,25 @@ class AllocationView extends StatelessWidget {
                         DropdownButtonFormField<String>(
                           initialValue: c.selectedRoom.value,
                           items: const [
-                            DropdownMenuItem(value: 'Room 101 (Single)', child: Text('Room 101 (Single)')),
-                            DropdownMenuItem(value: 'Room 102 (Double)', child: Text('Room 102 (Double)')),
-                            DropdownMenuItem(value: 'Room 205 (Dorm)', child: Text('Room 205 (Dorm)')),
+                            DropdownMenuItem(
+                              value: 'Room 101 (Single)',
+                              child: Text('Room 101 (Single)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Room 102 (Double)',
+                              child: Text('Room 102 (Double)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Room 205 (Dorm)',
+                              child: Text('Room 205 (Dorm)'),
+                            ),
                           ],
                           onChanged: (v) {
                             if (v != null) c.selectedRoom.value = v;
                           },
-                          decoration: const InputDecoration(border: OutlineInputBorder()),
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                          ),
                         ),
                         const SizedBox(height: 12),
                         SizedBox(

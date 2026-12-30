@@ -8,6 +8,9 @@ import 'modules/audit/views/audit_logs_view.dart';
 
 import 'package:get/get.dart';
 
+import 'core/theme/app_theme.dart';
+import 'core/storage/database_initializer.dart';
+
 import 'core/network/api_client.dart';
 import 'core/storage/local_db.dart';
 import 'modules/allocation/controllers/allocation_controller.dart';
@@ -37,12 +40,20 @@ import 'modules/reports/controllers/reports_controller.dart';
 import 'modules/reports/views/reports_view.dart';
 import 'modules/rooms/controllers/rooms_controller.dart';
 import 'modules/rooms/views/rooms_view.dart';
+import 'modules/users/controllers/users_controller.dart';
+import 'modules/users/services/users_service.dart';
+import 'modules/users/views/users_view.dart';
 import 'modules/settings/controllers/settings_controller.dart';
+import 'modules/import_export/controllers/import_export_controller.dart';
 import 'modules/settings/views/settings_view.dart';
+import 'modules/import_export/views/import_export_view.dart';
 import 'modules/students/controllers/students_controller.dart';
 import 'modules/students/views/students_view.dart';
+import 'modules/proctor/controllers/proctor_students_controller.dart';
+import 'modules/proctor/views/proctor_students_view.dart';
 
 void main() {
+  initializeDatabaseFactory();
   runApp(const DormApp());
 }
 
@@ -54,7 +65,8 @@ class DormApp extends StatelessWidget {
     return GetMaterialApp(
       title: 'University Dormitory System',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       home: const RootGate(),
     );
   }
@@ -134,10 +146,21 @@ class _MainShellState extends State<MainShell> {
   late final ComplaintsController _complaintsController;
   late final ReportsController _reportsController;
   late final SettingsController _settingsController;
+  late final UsersController _usersController;
+  late final ProctorStudentsController _proctorStudentsController;
 
   @override
   void initState() {
     super.initState();
+
+    final role = widget.authController.userRole.value.trim().toUpperCase();
+    if (role == 'PROCTOR') {
+      _proctorStudentsController = Get.put(
+        ProctorStudentsController(api: widget.apiClient),
+      );
+      return;
+    }
+
     _allocationController = Get.put(AllocationController());
     _dashboardController = Get.put(
       AdminDashboardController(
@@ -169,6 +192,9 @@ class _MainShellState extends State<MainShell> {
     );
     _reportsController = Get.put(ReportsController(api: widget.apiClient));
     _settingsController = Get.put(SettingsController(api: widget.apiClient));
+    _usersController = Get.put(
+      UsersController(usersService: UsersService(api: widget.apiClient)),
+    );
   }
 
   void _openPage(Widget page) {
@@ -223,6 +249,13 @@ class _MainShellState extends State<MainShell> {
       case 'reports':
         _openPage(ReportsView(controller: _reportsController));
         break;
+      case 'users':
+        _openPage(UsersView(controller: _usersController));
+        break;
+      case 'import_export':
+        Get.put(ImportExportController(api: widget.apiClient));
+        _openPage(ImportExportView(apiClient: widget.apiClient));
+        break;
       default:
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Unknown module: $key')));
@@ -231,6 +264,14 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final role = widget.authController.userRole.value.trim().toUpperCase();
+    if (role == 'PROCTOR') {
+      return ProctorStudentsView(
+        controller: _proctorStudentsController,
+        onLogout: widget.onLogout,
+      );
+    }
+
     final isStudent =
         widget.authController.userRole.value.trim().toUpperCase() == 'STUDENT';
     final maxIndex = isStudent ? 1 : 3;
@@ -428,8 +469,16 @@ class _MainShellState extends State<MainShell> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.people_alt),
+                title: const Text('15. User Management'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _openPage(UsersView(controller: _usersController));
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.history),
-                title: const Text('15. Audit Logs'),
+                title: const Text('16. Audit Logs'),
                 onTap: () {
                   Navigator.pop(context);
                   _openPage(AuditLogsView(controller: _auditController));
@@ -437,7 +486,7 @@ class _MainShellState extends State<MainShell> {
               ),
               ListTile(
                 leading: const Icon(Icons.settings),
-                title: const Text('16. Settings'),
+                title: const Text('17. Settings'),
 
                 onTap: () {
                   Navigator.pop(context);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/departments_controller.dart';
 
 class DepartmentsView extends StatelessWidget {
@@ -102,7 +103,8 @@ class DepartmentsView extends StatelessWidget {
               if (controller.isLoading.value) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (controller.error.value != null && controller.departments.isEmpty) {
+              if (controller.error.value != null &&
+                  controller.departments.isEmpty) {
                 return Center(child: Text(controller.error.value!));
               }
               final items = controller.filteredDepartments;
@@ -125,7 +127,9 @@ class DepartmentsView extends StatelessWidget {
 
                     return Card(
                       child: ListTile(
-                        leading: CircleAvatar(child: Text(code.isEmpty ? '?' : code)),
+                        leading: CircleAvatar(
+                          child: Text(code.isEmpty ? '?' : code),
+                        ),
                         title: Text(name),
                         subtitle: Text(
                           '${faculty.isEmpty ? 'General' : faculty} • $studentCount students',
@@ -135,14 +139,17 @@ class DepartmentsView extends StatelessWidget {
                             : IconButton(
                                 icon: const Icon(Icons.delete_outline),
                                 onPressed: () async {
-                                  final ok = await controller.deleteDepartment(id);
+                                  final ok = await controller.deleteDepartment(
+                                    id,
+                                  );
                                   if (!context.mounted) return;
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
                                         ok
                                             ? 'Department removed'
-                                            : (controller.error.value ?? 'Delete failed'),
+                                            : (controller.error.value ??
+                                                  'Delete failed'),
                                       ),
                                     ),
                                   );

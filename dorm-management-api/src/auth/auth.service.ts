@@ -1,11 +1,33 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  UnauthorizedException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { DB_CLIENT } from '../prisma/prisma.module.js';
-import { runSql } from '../prisma/db-queries.js';
+import { runSql, runInTx } from '../prisma/db-queries.js';
 import { JwtPayload } from './jwt.strategy.js';
 import { UserRole } from './roles.decorator.js';
+
+const ALLOWED_ROLES = new Set<UserRole>([
+  'ADMIN',
+  'SUPERVISOR',
+  'PROCTOR',
+  'STUDENT',
+]);
+
+function requiredSecret(config: ConfigService, key: string): string {
+  const value = config.get<string>(key);
+  if (!value || value.length < 32) {
+    throw new InternalServerErrorException(
+      `${key} must be configured and contain at least 32 characters`,
+    );
+  }
+  return value;
+}
 
 interface AuthUserRecord {
   id: string;
@@ -26,12 +48,18 @@ export class AuthService {
   async login(email: string, password: string) {
     const user = await this.findUserByEmail(email);
     if (!user || !user.isActive) {
-      throw new UnauthorizedException('Invalid credentials or inactive account');
+      throw new UnauthorizedException(
+        'Invalid credentials or inactive account',
+      );
     }
     const ok = await bcrypt.compare(password, user.passwordHash);
     if (!ok) throw new UnauthorizedException('Invalid credentials');
 
-    const tokens = await this.issueTokens({ sub: user.id, email: user.email, role: user.role });
+    const tokens = await this.issueTokens({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    });
     await this.saveRefreshTokenHash(user.id, tokens.refreshToken);
     return {
       ...tokens,
@@ -84,18 +112,91 @@ export class AuthService {
     };
   }
 
-  async refresh(userId: string, refreshToken: string) {
-    const storedHash = await this.getRefreshTokenHash(userId);
-    if (!storedHash) throw new UnauthorizedException('Refresh token not found');
-    const ok = await bcrypt.compare(refreshToken, storedHash);
-    if (!ok) throw new UnauthorizedException('Invalid refresh token');
+  async refresh(refreshToken: string) {
+    let payload: JwtPayload;
 
-    const user = await this.findUserById(userId);
-    if (!user || !user.isActive) throw new UnauthorizedException('Account unavailable');
+    try {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
+        secret: requiredSecret(this.configService, 'JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
 
-    const tokens = await this.issueTokens({ sub: user.id, email: user.email, role: user.role });
-    await this.saveRefreshTokenHash(user.id, tokens.refreshToken);
-    return tokens;
+    if (
+      !payload ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub ||
+      typeof payload.email !== 'string' ||
+      !ALLOWED_ROLES.has(payload.role)
+    ) {
+      throw new UnauthorizedException('Invalid refresh token claims');
+    }
+
+    return runInTx(async (txRun) => {
+      // Lock the account row so concurrent refresh attempts cannot both rotate it.
+      const rows = await txRun(
+        `SELECT u.id, u.email, u.password_hash, u.is_active,
+                r.name AS role, u.refresh_token
+         FROM users u
+         JOIN roles r ON r.id = u.role_id
+         WHERE u.id = $1
+         FOR UPDATE OF u`,
+        [payload.sub],
+      );
+
+      const row = rows[0];
+      if (!row || !Boolean(row['is_active'])) {
+        throw new UnauthorizedException('Account unavailable');
+      }
+
+      const currentRole = String(row['role']);
+      if (!ALLOWED_ROLES.has(currentRole as UserRole)) {
+        throw new UnauthorizedException('Account role is not permitted');
+      }
+
+      // Reject tokens issued before a role change.
+      if (
+        currentRole !== payload.role ||
+        String(row['email']) !== payload.email
+      ) {
+        throw new UnauthorizedException('Refresh token is no longer valid');
+      }
+
+      const storedHash = row['refresh_token'];
+      if (typeof storedHash !== 'string' || !storedHash) {
+        throw new UnauthorizedException('Refresh token not found');
+      }
+
+      const matches = await bcrypt.compare(refreshToken, storedHash);
+      if (!matches) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      const user: AuthUserRecord = {
+        id: String(row['id']),
+        email: String(row['email']),
+        passwordHash: String(row['password_hash']),
+        isActive: Boolean(row['is_active']),
+        role: currentRole as UserRole,
+      };
+
+      const tokens = await this.issueTokens({
+        sub: user.id,
+        email: user.email,
+        role: user.role,
+      });
+
+      const newHash = await bcrypt.hash(tokens.refreshToken, 10);
+      await txRun(
+        `UPDATE users
+         SET refresh_token = $2, updated_at = NOW()
+         WHERE id = $1`,
+        [user.id, newHash],
+      );
+
+      return tokens;
+    });
   }
 
   async logout(userId: string) {
@@ -105,11 +206,11 @@ export class AuthService {
 
   private async issueTokens(payload: JwtPayload) {
     const accessToken = await this.jwtService.signAsync(payload, {
-      secret: this.configService.get<string>('JWT_SECRET') ?? 'dev-secret',
+      secret: requiredSecret(this.configService, 'JWT_SECRET'),
       expiresIn: '15m',
     });
     const refreshToken = await this.jwtService.signAsync(payload, {
-      secret: this.configService.get<string>('JWT_REFRESH_SECRET') ?? 'dev-refresh-secret',
+      secret: requiredSecret(this.configService, 'JWT_REFRESH_SECRET'),
       expiresIn: '7d',
     });
     return { accessToken, refreshToken };
@@ -132,7 +233,13 @@ export class AuthService {
       email: String(row['email'] ?? ''),
       passwordHash: String(row['password_hash'] ?? ''),
       isActive: Boolean(row['is_active']),
-      role: (String(row['role'] ?? 'STUDENT') as UserRole),
+      role: (() => {
+        const role = String(row['role'] ?? '');
+        if (!ALLOWED_ROLES.has(role as UserRole)) {
+          throw new UnauthorizedException('Account role is not permitted');
+        }
+        return role as UserRole;
+      })(),
     };
   }
 
@@ -153,7 +260,13 @@ export class AuthService {
       email: String(row['email'] ?? ''),
       passwordHash: String(row['password_hash'] ?? ''),
       isActive: Boolean(row['is_active']),
-      role: (String(row['role'] ?? 'STUDENT') as UserRole),
+      role: (() => {
+        const role = String(row['role'] ?? '');
+        if (!ALLOWED_ROLES.has(role as UserRole)) {
+          throw new UnauthorizedException('Account role is not permitted');
+        }
+        return role as UserRole;
+      })(),
     };
   }
 
@@ -166,7 +279,10 @@ export class AuthService {
     return typeof token === 'string' && token.length > 0 ? token : null;
   }
 
-  private async saveRefreshTokenHash(userId: string, token: string | null): Promise<void> {
+  private async saveRefreshTokenHash(
+    userId: string,
+    token: string | null,
+  ): Promise<void> {
     const hash = token ? await bcrypt.hash(token, 10) : null;
     await runSql(
       `UPDATE users

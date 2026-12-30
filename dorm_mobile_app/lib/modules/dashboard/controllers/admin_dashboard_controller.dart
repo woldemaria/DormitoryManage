@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 import '../../allocation/controllers/allocation_controller.dart';
 
@@ -43,10 +44,7 @@ class AdminDashboardController extends GetxController {
     }
   }
 
-  Future<int> _safeGetCount(
-    String path, {
-    Map<String, dynamic>? query,
-  }) async {
+  Future<int> _safeGetCount(String path, {Map<String, dynamic>? query}) async {
     try {
       final res = await api.dio.get(path, queryParameters: query);
       final data = res.data;

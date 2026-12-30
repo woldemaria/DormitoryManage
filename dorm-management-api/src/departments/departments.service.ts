@@ -1,19 +1,14 @@
 import {
   ConflictException,
-  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runSql } from '../prisma/db-queries.js';
 import { CreateDepartmentDto } from './dto/create-department.dto.js';
 
 @Injectable()
 export class DepartmentsService {
-  constructor(@Inject(DB_CLIENT) private readonly db: unknown) {}
-
   async create(dto: CreateDepartmentDto) {
-    void this.db;
     const code = dto.code.trim().toUpperCase();
     const name = dto.name.trim();
 

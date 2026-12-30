@@ -13,19 +13,19 @@ import { CreateDepartmentDto } from './dto/create-department.dto.js';
 export class DepartmentsController {
   constructor(private readonly service: DepartmentsService) {}
 
-  @Roles('ADMIN', 'DIRECTOR')
+  @Roles('ADMIN')
   @Post()
   create(@Body() dto: CreateDepartmentDto) {
     return this.service.create(dto);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Get()
   findAll() {
     return this.service.findAll();
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'ATTENDANCE_OFFICER')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.service.findOne(id);

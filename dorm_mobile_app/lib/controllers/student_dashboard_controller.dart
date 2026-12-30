@@ -9,7 +9,8 @@ import 'package:image_picker/image_picker.dart';
 import '../services/auth_session_service.dart';
 
 class StudentDashboardController extends GetxController {
-  static const String baseUrl = 'http://127.0.0.1:3000'; // Use 10.0.2.2 on Android emulator
+  static const String baseUrl =
+      'http://127.0.0.1:3000'; // Use 10.0.2.2 on Android emulator
 
   final ImagePicker _picker = ImagePicker();
 
@@ -84,7 +85,9 @@ class StudentDashboardController extends GetxController {
     }
   }
 
-  Future<void> pickAndUploadMyPhoto({ImageSource source = ImageSource.gallery}) async {
+  Future<void> pickAndUploadMyPhoto({
+    ImageSource source = ImageSource.gallery,
+  }) async {
     final token = _effectiveToken;
     if (token.isEmpty) {
       Get.snackbar('Auth required', 'Missing bearer token');

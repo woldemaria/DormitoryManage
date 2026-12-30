@@ -22,40 +22,29 @@ class RoleMiddleware extends GetMiddleware {
     }
 
     final auth = Get.find<AuthSessionService>();
-    final token = auth.token.value.trim();
-    if (token.isEmpty) {
+
+    if (auth.token.value.trim().isEmpty) {
       return RouteSettings(name: loginRoute);
     }
 
-    final currentRole = _resolveRole(auth);
-    final allowed = allowedRoles.map((r) => r.trim().toUpperCase()).toSet();
-    if (allowed.isNotEmpty && !allowed.contains(currentRole)) {
+    final currentRole = auth.role.value.trim().toUpperCase();
+
+    final allowed = allowedRoles
+        .map((role) => role.trim().toUpperCase())
+        .toSet();
+
+    if (currentRole.isEmpty || !allowed.contains(currentRole)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (Get.currentRoute != fallbackRoute) {
-          Get.snackbar(
-            'Access denied',
-            'Your role ($currentRole) cannot open this screen.',
-            snackPosition: SnackPosition.BOTTOM,
-          );
-        }
+        Get.snackbar(
+          'Access denied',
+          'You do not have permission to access this page.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
       });
+
       return RouteSettings(name: fallbackRoute);
     }
 
     return null;
-  }
-
-  String _resolveRole(AuthSessionService auth) {
-    final dynamic dyn = auth;
-    try {
-      final rxRole = dyn.role;
-      final value = rxRole is RxString ? rxRole.value : rxRole?.toString();
-      if (value != null && value.trim().isNotEmpty) {
-        return value.trim().toUpperCase();
-      }
-    } catch (_) {
-      // Fallback if AuthSessionService exposes role inside user/profile map
-    }
-    return '';
   }
 }

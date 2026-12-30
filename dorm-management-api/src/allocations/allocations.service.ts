@@ -4,10 +4,12 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { DB_CLIENT } from '../prisma/prisma.module.js';
 import { runInTx, runSql } from '../prisma/db-queries.js';
 import { resolveStudentId as resolveStudentEntity } from '../common/student.util.js';
+import { UserRole } from '../auth/roles.decorator.js';
 import { AllocateRoomDto } from './dto/allocate-room.dto.js';
 import { TransferRoomDto } from './dto/transfer-room.dto.js';
 import { BulkImportDto } from './dto/bulk-import-preview.dto.js';
@@ -16,26 +18,16 @@ import { BulkImportDto } from './dto/bulk-import-preview.dto.js';
 export class AllocationsService {
   constructor(@Inject(DB_CLIENT) private readonly db: unknown) {}
 
-  async allocate(dto: AllocateRoomDto) {
+  async allocate(
+    dto: AllocateRoomDto,
+    actor: { userId: string; role: UserRole },
+  ) {
     void this.db;
 
     const studentId = await this.resolveStudentId(dto.studentId);
     const academicYearId = await this.resolveAcademicYearId(
       dto.academicYearId ?? dto.academicYear,
     );
-
-    const activeAllocation = await runSql(
-      `SELECT id FROM allocations
-       WHERE student_id = $1 AND academic_year_id = $2 AND status = 'ACTIVE'
-       LIMIT 1`,
-      [studentId, academicYearId],
-    );
-    if (activeAllocation.length > 0) {
-      throw new ConflictException(
-        'Student already has an active allocation for this academic year',
-      );
-    }
-
     const bedId = await this.resolveBedId(
       dto.bedId,
       dto.room ?? dto.roomNumber,
@@ -45,30 +37,51 @@ export class AllocationsService {
 
     return runInTx(async (txRun) => {
       const beds = await txRun(
-        `SELECT id, status FROM beds WHERE id = $1 FOR UPDATE`,
+        `SELECT bd.id, bd.status, f.building_id
+         FROM beds bd
+         INNER JOIN rooms r ON r.id = bd.room_id
+         INNER JOIN floors f ON f.id = r.floor_id
+         WHERE bd.id = $1
+         FOR UPDATE OF bd`,
         [bedId],
       );
-      if (!beds[0]) {
-        throw new NotFoundException('Bed not found');
+
+      if (!beds[0]) throw new NotFoundException('Bed not found');
+
+      if (actor.role === 'SUPERVISOR') {
+        await this.assertSupervisorBuildingAccess(
+          txRun,
+          actor.userId,
+          String(beds[0]['building_id']),
+        );
       }
+
       if (String(beds[0]['status']) !== 'AVAILABLE') {
-        throw new ConflictException(`Bed is currently ${String(beds[0]['status'])}`);
+        throw new ConflictException(
+          `Bed is currently ${String(beds[0]['status'])}`,
+        );
       }
 
       const activeAlloc = await txRun(
         `SELECT id FROM allocations
-         WHERE student_id = $1 AND academic_year_id = $2 AND status = 'ACTIVE'
+         WHERE student_id = $1 AND academic_year_id = $2
+           AND status = 'ACTIVE'
          LIMIT 1`,
         [studentId, academicYearId],
       );
+
       if (activeAlloc.length > 0) {
-        throw new ConflictException('Student already has an active allocation for this academic year');
+        throw new ConflictException(
+          'Student already has an active allocation for this academic year',
+        );
       }
 
       const inserted = await txRun(
-        `INSERT INTO allocations (student_id, bed_id, academic_year_id, status, notes)
+        `INSERT INTO allocations
+           (student_id, bed_id, academic_year_id, status, notes)
          VALUES ($1, $2, $3, 'ACTIVE', $4)
-         RETURNING id, student_id, bed_id, academic_year_id, status, notes, allocated_at`,
+         RETURNING id, student_id, bed_id, academic_year_id,
+                   status, notes, allocated_at`,
         [studentId, bedId, academicYearId, dto.notes ?? null],
       );
 
@@ -187,70 +200,194 @@ export class AllocationsService {
     return String(beds[0]['id']);
   }
 
-  async transfer(dto: TransferRoomDto) {
+  async transfer(
+    dto: TransferRoomDto,
+    actor: { userId: string; role: UserRole },
+  ) {
     if (!dto.studentId || !dto.newBedId) {
       throw new BadRequestException('studentId and newBedId are required');
     }
 
     return runInTx(async (txRun) => {
       const newBeds = await txRun(
-        `SELECT id, status FROM beds WHERE id = $1 FOR UPDATE`,
+        `SELECT bd.id, bd.status, f.building_id
+         FROM beds bd
+         INNER JOIN rooms r ON r.id = bd.room_id
+         INNER JOIN floors f ON f.id = r.floor_id
+         WHERE bd.id = $1
+         FOR UPDATE OF bd`,
         [dto.newBedId],
       );
-      if (!newBeds[0]) {
-        throw new NotFoundException('Target bed not found');
-      }
+
+      if (!newBeds[0]) throw new NotFoundException('Target bed not found');
+
       if (String(newBeds[0]['status']) !== 'AVAILABLE') {
         throw new ConflictException('Target bed is not available');
       }
 
       const current = await txRun(
-        `SELECT id, bed_id, academic_year_id FROM allocations
-         WHERE student_id = $1 AND status = 'ACTIVE'
-         ORDER BY allocated_at DESC LIMIT 1 FOR UPDATE`,
+        `SELECT a.id, a.bed_id, a.academic_year_id, f.building_id
+         FROM allocations a
+         INNER JOIN beds bd ON bd.id = a.bed_id
+         INNER JOIN rooms r ON r.id = bd.room_id
+         INNER JOIN floors f ON f.id = r.floor_id
+         WHERE a.student_id = $1 AND a.status = 'ACTIVE'
+         ORDER BY a.allocated_at DESC
+         LIMIT 1
+         FOR UPDATE OF a`,
         [dto.studentId],
       );
+
       if (!current[0]) {
         throw new NotFoundException('No active allocation found for student');
+      }
+
+      if (actor.role === 'SUPERVISOR') {
+        await this.assertSupervisorBuildingAccess(
+          txRun,
+          actor.userId,
+          String(current[0]['building_id']),
+        );
+        await this.assertSupervisorBuildingAccess(
+          txRun,
+          actor.userId,
+          String(newBeds[0]['building_id']),
+        );
       }
 
       const oldBedId = String(current[0]['bed_id']);
       const academicYearId = String(current[0]['academic_year_id']);
 
       await txRun(
-        `UPDATE allocations SET status = 'TRANSFERRED', released_at = NOW() WHERE id = $1`,
+        `UPDATE allocations
+         SET status = 'TRANSFERRED', released_at = NOW()
+         WHERE id = $1`,
         [String(current[0]['id'])],
       );
-      await txRun(`UPDATE beds SET status = 'AVAILABLE' WHERE id = $1`, [oldBedId]);
+
+      await txRun(
+        `UPDATE beds SET status = 'AVAILABLE' WHERE id = $1`,
+        [oldBedId],
+      );
 
       const nextAlloc = await txRun(
-        `INSERT INTO allocations (student_id, bed_id, academic_year_id, status, notes)
+        `INSERT INTO allocations
+           (student_id, bed_id, academic_year_id, status, notes)
          VALUES ($1, $2, $3, 'ACTIVE', $4)
-         RETURNING id, student_id, bed_id, academic_year_id, status, notes, allocated_at`,
+         RETURNING id, student_id, bed_id, academic_year_id,
+                   status, notes, allocated_at`,
         [dto.studentId, dto.newBedId, academicYearId, dto.notes ?? null],
       );
 
-      await txRun(`UPDATE beds SET status = 'OCCUPIED' WHERE id = $1`, [dto.newBedId]);
+      await txRun(
+        `UPDATE beds SET status = 'OCCUPIED' WHERE id = $1`,
+        [dto.newBedId],
+      );
 
       return nextAlloc[0];
     });
   }
 
-  async history(studentId: string) {
-    const allocations = await runSql(
-      `SELECT id, bed_id, academic_year_id, status, notes, allocated_at, released_at
-       FROM allocations WHERE student_id = $1 ORDER BY allocated_at DESC`,
-      [studentId],
-    );
+  async history(
+    studentId: string,
+    user?: { userId: string; role: UserRole },
+  ) {
+    if (user?.role === 'STUDENT') {
+      const own = await runSql(
+        `SELECT id FROM students
+         WHERE id = $1 AND user_id = $2 LIMIT 1`,
+        [studentId, user.userId],
+      );
+      if (!own.length) {
+        throw new ForbiddenException('Access denied');
+      }
+    }
+
+    let allocations;
+    if (user?.role === 'SUPERVISOR') {
+      allocations = await runSql(
+        `SELECT a.id, a.bed_id, a.academic_year_id, a.status,
+                a.notes, a.allocated_at, a.released_at
+         FROM allocations a
+         INNER JOIN beds bd ON bd.id = a.bed_id
+         INNER JOIN rooms r ON r.id = bd.room_id
+         INNER JOIN floors f ON f.id = r.floor_id
+         WHERE a.student_id = $1
+           AND EXISTS (
+             SELECT 1 FROM supervisor_building_assignments sba
+             WHERE sba.supervisor_id = $2
+               AND sba.building_id = f.building_id
+               AND sba.is_active = TRUE
+           )
+         ORDER BY a.allocated_at DESC`,
+        [studentId, user.userId],
+      );
+    } else {
+      allocations = await runSql(
+        `SELECT id, bed_id, academic_year_id, status,
+                notes, allocated_at, released_at
+         FROM allocations
+         WHERE student_id = $1
+         ORDER BY allocated_at DESC`,
+        [studentId],
+      );
+    }
+
     return { studentId, allocations };
   }
 
-  async summary(academicYearId?: string) {
-    const totalRows = await runSql(`SELECT COUNT(*)::int AS c FROM students`);
+  async summary(
+    academicYearId?: string,
+    actor?: { userId: string; role: UserRole },
+  ) {
+    if (actor?.role === 'SUPERVISOR') {
+      const params: unknown[] = [actor.userId];
+      let yearFilter = '';
+
+      if (academicYearId) {
+        params.push(academicYearId);
+        yearFilter = `AND a.academic_year_id = $2`;
+      }
+
+      const allocatedRows = await runSql(
+        `SELECT COUNT(DISTINCT a.student_id)::int AS c
+         FROM allocations a
+         INNER JOIN beds bd ON bd.id = a.bed_id
+         INNER JOIN rooms r ON r.id = bd.room_id
+         INNER JOIN floors f ON f.id = r.floor_id
+         WHERE a.status = 'ACTIVE'
+           ${yearFilter}
+           AND EXISTS (
+             SELECT 1 FROM supervisor_building_assignments sba
+             WHERE sba.supervisor_id = $1
+               AND sba.building_id = f.building_id
+               AND sba.is_active = TRUE
+           )`,
+        params,
+      );
+
+      const allocated = Number(allocatedRows[0]?.['c'] ?? 0);
+
+      // The schema has no independent student-to-building assignment.
+      // A building-scoped pending-student denominator cannot be calculated.
+      return {
+        academicYearId: academicYearId ?? null,
+        totalStudents: null,
+        allocated,
+        pending: null,
+        allocationRate: null,
+      };
+    }
+
+    const totalRows = await runSql(
+      `SELECT COUNT(*)::int AS c FROM students`,
+    );
+
     const allocRows = academicYearId
       ? await runSql(
           `SELECT COUNT(DISTINCT student_id)::int AS c
-           FROM allocations WHERE status = 'ACTIVE' AND academic_year_id = $1`,
+           FROM allocations
+           WHERE status = 'ACTIVE' AND academic_year_id = $1`,
           [academicYearId],
         )
       : await runSql(
@@ -261,7 +398,9 @@ export class AllocationsService {
     const totalStudents = Number(totalRows[0]?.['c'] ?? 0);
     const allocated = Number(allocRows[0]?.['c'] ?? 0);
     const pending = Math.max(0, totalStudents - allocated);
-    const allocationRate = totalStudents === 0 ? 0 : Number(((allocated / totalStudents) * 100).toFixed(1));
+    const allocationRate = totalStudents === 0
+      ? 0
+      : Number(((allocated / totalStudents) * 100).toFixed(1));
 
     return {
       academicYearId: academicYearId ?? null,
@@ -270,6 +409,31 @@ export class AllocationsService {
       pending,
       allocationRate,
     };
+  }
+
+  private async assertSupervisorBuildingAccess(
+    txRun: (
+      query: string,
+      params?: unknown[],
+    ) => Promise<Record<string, unknown>[]>,
+    supervisorId: string,
+    buildingId: string,
+  ): Promise<void> {
+    const rows = await txRun(
+      `SELECT id
+       FROM supervisor_building_assignments
+       WHERE supervisor_id = $1
+         AND building_id = $2
+         AND is_active = TRUE
+       LIMIT 1`,
+      [supervisorId, buildingId],
+    );
+
+    if (!rows.length) {
+      throw new ForbiddenException(
+        'You are not assigned to this building',
+      );
+    }
   }
 
   async importBatch(dto: BulkImportDto, uploadedById: string) {

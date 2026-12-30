@@ -14,7 +14,7 @@ import { InspectClearanceDto } from './dto/inspect-clearance.dto.js';
 export class ClearanceController {
   constructor(private readonly service: ClearanceService) {}
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR', 'MAINTENANCE_STAFF')
+  @Roles('ADMIN', 'SUPERVISOR', 'SUPERVISOR')
   @Get('pending')
   pending() {
     return this.service.listPending();
@@ -26,7 +26,7 @@ export class ClearanceController {
     return this.service.apply(dto);
   }
 
-  @Roles('ADMIN', 'SUPERVISOR', 'MAINTENANCE_STAFF')
+  @Roles('ADMIN', 'SUPERVISOR', 'SUPERVISOR')
   @Post(':id/inspect')
   inspect(
     @Param('id') id: string,
@@ -36,7 +36,7 @@ export class ClearanceController {
     return this.service.inspect(id, req.user.userId, dto);
   }
 
-  @Roles('ADMIN', 'DIRECTOR', 'SUPERVISOR')
+  @Roles('ADMIN', 'SUPERVISOR')
   @Patch(':id/approve')
   approve(
     @Param('id') id: string,

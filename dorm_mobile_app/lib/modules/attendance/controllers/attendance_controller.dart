@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 
 class AttendanceController extends GetxController {
@@ -31,17 +32,13 @@ class AttendanceController extends GetxController {
       if (data is Map && data['records'] is List) {
         for (final item in data['records'] as List) {
           if (item is Map) {
-            rows.add(_normalizeRecord(
-              Map<String, dynamic>.from(item),
-            ));
+            rows.add(_normalizeRecord(Map<String, dynamic>.from(item)));
           }
         }
       } else if (data is List) {
         for (final item in data) {
           if (item is Map) {
-            rows.add(_normalizeRecord(
-              Map<String, dynamic>.from(item),
-            ));
+            rows.add(_normalizeRecord(Map<String, dynamic>.from(item)));
           }
         }
       }
@@ -71,8 +68,7 @@ class AttendanceController extends GetxController {
           'studentNumber': studentId.trim(),
           'status': status.toUpperCase(),
           'sessionType': 'NIGHT_CHECK',
-          if (notes != null && notes.trim().isNotEmpty)
-            'notes': notes.trim(),
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         },
       );
 
@@ -103,24 +99,15 @@ class AttendanceController extends GetxController {
   Map<String, dynamic> _normalizeRecord(Map<String, dynamic> raw) {
     return {
       'id': (raw['id'] ?? '').toString(),
-      'student_id': (
-        raw['student_id'] ??
-        raw['student_number'] ??
-        raw['studentId'] ??
-        ''
-      ).toString(),
-      'student_name': (
-        raw['student_name'] ??
-        raw['studentName'] ??
-        ''
-      ).toString(),
+      'student_id':
+          (raw['student_id'] ?? raw['student_number'] ?? raw['studentId'] ?? '')
+              .toString(),
+      'student_name': (raw['student_name'] ?? raw['studentName'] ?? '')
+          .toString(),
       'status': (raw['status'] ?? 'PRESENT').toString().toUpperCase(),
-      'timestamp': (
-        raw['timestamp'] ??
-        raw['created_at'] ??
-        raw['createdAt'] ??
-        ''
-      ).toString(),
+      'timestamp':
+          (raw['timestamp'] ?? raw['created_at'] ?? raw['createdAt'] ?? '')
+              .toString(),
       'notes': (raw['notes'] ?? '').toString(),
     };
   }

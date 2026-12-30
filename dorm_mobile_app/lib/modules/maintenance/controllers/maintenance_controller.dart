@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+
 import '../../../core/network/api_client.dart';
 
 class MaintenanceController extends GetxController {
@@ -83,10 +84,7 @@ class MaintenanceController extends GetxController {
   Future<bool> updateStatus(String id, String status) async {
     error.value = null;
     try {
-      await api.dio.patch(
-        '/maintenance/$id/status',
-        data: {'status': status},
-      );
+      await api.dio.patch('/maintenance/$id/status', data: {'status': status});
       await loadTickets();
       return true;
     } on DioException catch (e) {
@@ -102,7 +100,8 @@ class MaintenanceController extends GetxController {
     if (statusFilter.value == 'ALL') return tickets;
     return tickets.where((item) {
       final row = item as Map;
-      return (row['status'] ?? '').toString().toUpperCase() == statusFilter.value;
+      return (row['status'] ?? '').toString().toUpperCase() ==
+          statusFilter.value;
     }).toList();
   }
 

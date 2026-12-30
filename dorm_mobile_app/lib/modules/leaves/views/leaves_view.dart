@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
 import '../controllers/leaves_controller.dart';
 
 class LeavesView extends StatelessWidget {
@@ -31,11 +32,15 @@ class LeavesView extends StatelessWidget {
               ),
               TextField(
                 controller: startCtrl,
-                decoration: const InputDecoration(labelText: 'Start Date (YYYY-MM-DD)'),
+                decoration: const InputDecoration(
+                  labelText: 'Start Date (YYYY-MM-DD)',
+                ),
               ),
               TextField(
                 controller: endCtrl,
-                decoration: const InputDecoration(labelText: 'End Date (YYYY-MM-DD)'),
+                decoration: const InputDecoration(
+                  labelText: 'End Date (YYYY-MM-DD)',
+                ),
               ),
             ],
           ),
@@ -99,7 +104,12 @@ class LeavesView extends StatelessWidget {
               () => Wrap(
                 spacing: 8,
                 children: [
-                  for (final f in const ['ALL', 'PENDING', 'APPROVED', 'REJECTED'])
+                  for (final f in const [
+                    'ALL',
+                    'PENDING',
+                    'APPROVED',
+                    'REJECTED',
+                  ])
                     ChoiceChip(
                       label: Text(f),
                       selected: controller.statusFilter.value == f,
@@ -149,33 +159,43 @@ class LeavesView extends StatelessWidget {
                                 children: [
                                   FilledButton(
                                     onPressed: () async {
-                                      final ok = await controller.decideLeave(id, true);
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            ok
-                                                ? 'Leave approved'
-                                                : (controller.error.value ?? 'Action failed'),
-                                          ),
-                                        ),
+                                      final ok = await controller.decideLeave(
+                                        id,
+                                        true,
                                       );
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                ok
+                                                    ? 'Leave approved'
+                                                    : (controller.error.value ??
+                                                          'Action failed'),
+                                              ),
+                                            ),
+                                          );
                                     },
                                     child: const Text('Approve'),
                                   ),
                                   OutlinedButton(
                                     onPressed: () async {
-                                      final ok = await controller.decideLeave(id, false);
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            ok
-                                                ? 'Leave rejected'
-                                                : (controller.error.value ?? 'Action failed'),
-                                          ),
-                                        ),
+                                      final ok = await controller.decideLeave(
+                                        id,
+                                        false,
                                       );
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                ok
+                                                    ? 'Leave rejected'
+                                                    : (controller.error.value ??
+                                                          'Action failed'),
+                                              ),
+                                            ),
+                                          );
                                     },
                                     child: const Text('Reject'),
                                   ),

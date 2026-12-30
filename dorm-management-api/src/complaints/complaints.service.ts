@@ -40,8 +40,28 @@ export class ComplaintsService {
       return [];
     }
     const params: unknown[] = [];
-    const whereClause = isStudent ? 'WHERE s.user_id = $1' : '';
-    if (isStudent && userId) params.push(userId);
+    let whereClause = '';
+    if (isStudent) {
+      if (!userId) return [];
+      params.push(userId);
+      whereClause = 'WHERE s.user_id = $1';
+    } else if (role === 'PROCTOR') {
+      if (!userId) return [];
+      params.push(userId);
+      whereClause = `WHERE EXISTS (
+        SELECT 1
+        FROM allocations a
+        INNER JOIN beds bd ON bd.id = a.bed_id
+        INNER JOIN rooms r ON r.id = bd.room_id
+        INNER JOIN floors f ON f.id = r.floor_id
+        INNER JOIN proctor_building_assignments pba
+          ON pba.building_id = f.building_id
+         AND pba.proctor_id = $1::uuid
+         AND pba.is_active = TRUE
+        WHERE a.student_id = s.id
+          AND a.status = 'ACTIVE'
+      )`;
+    }
 
     return runSql(
       `SELECT c.id, c.student_id, c.category, c.subject, c.description,
