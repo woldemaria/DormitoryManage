@@ -1,60 +1,93 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFileSync } from 'fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Buffer } from 'buffer';
-import { parse } from 'csv-parse/sync';
-import { stringify } from 'csv-stringify/sync';
 import {
   closeDbClient,
   connectDbClient,
   runSql,
 } from '../src/prisma/db-queries.js';
+import { restoreAccommodationFixtures } from './helpers/seed-fixtures.js';
 
+interface PreviewResult {
+  batchId: string;
+  totalRows: number;
+  registeredStudents: number;
+  eligibleStudents: number;
+  invalidRows: number;
+  duplicateRows: number;
+  alreadyAllocated: number;
+  previewAllocated: number;
+  noBedAvailable: number;
+  report: RowResult[];
+  rows: RowResult[];
+  summary: Record<string, number>;
+}
 
-interface AutoAllocateResult {
-  totalStudents: number;
+interface ConfirmResult {
+  batchId: string;
+  totalRows: number;
   registeredStudents: number;
   allocatedStudents: number;
   awaitingAllocation: number;
   invalidRows: number;
   allocationFailures: number;
-  batchId: string;
-  report: Array<{
-    rowNumber: number;
-    studentId: string;
-    registrationStatus: string;
-    allocationStatus: string;
-    gender: string;
-    department: string | null;
-    building: string | null;
-    room: string | null;
-    bed: string | null;
-    error: string | null;
-  }>;
+  report: RowResult[];
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function csvText(rows: Array<unknown[] | Record<string, unknown>>): string {
-  const asArrays = rows.map((row) =>
-    Array.isArray(row) ? row : Object.values(row),
-  );
-  const header = asArrays[0].map((c) => String(c));
-  const objects = asArrays.slice(1).map((row) =>
-    Object.fromEntries(header.map((h, i) => [h, row[i] ?? ''])),
-  );
-  return stringify(objects, { header: true });
+interface RowResult {
+  rowNumber: number;
+  studentId: string;
+  fullName: string;
+  gender: string;
+  registrationStatus: string;
+  allocationStatus: string;
+  building: string | null;
+  room: string | null;
+  bed: string | null;
+  priorityScore: number | null;
+  reason: string | null;
+  error: string | null;
 }
 
-
-
-let server: any;
+let server: { close: () => Promise<void>; getHttpServer: () => { address: () => { port: number } } };
 let base: string;
 
-function bufferOf(file: string): Buffer {
-  return readFileSync(file);
+function csvText(rows: Array<Record<string, unknown>>): string {
+  const header = Object.keys(rows[0]);
+  const escape = (v: unknown) => {
+    const s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [header.join(',')];
+  for (const row of rows) lines.push(header.map((h) => escape(row[h])).join(','));
+  return lines.join('\n');
 }
 
-function loginAsAdmin(): Promise<{ token: string; headers: Record<string, string> }> {
+function xlsxBuffer(rows: Array<Record<string, unknown>>): Promise<Buffer> {
+  return import('exceljs').then(async (ExcelJS) => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Students');
+    ws.addRow(Object.keys(rows[0]));
+    for (const row of rows) ws.addRow(Object.values(row));
+    const buf = await wb.xlsx.writeBuffer();
+    return Buffer.from(buf as ArrayBuffer);
+  });
+}
+
+function multipart(
+  buffer: Buffer,
+  filename: string,
+  contentType = 'application/octet-stream',
+): FormData {
+  const form = new FormData();
+  form.append(
+    'file',
+    new Blob([new Uint8Array(buffer)], { type: contentType }),
+    filename,
+  );
+  return form;
+}
+
+function loginAsAdmin(): Promise<{ headers: Record<string, string> }> {
   return fetch(`${base}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -63,65 +96,121 @@ function loginAsAdmin(): Promise<{ token: string; headers: Record<string, string
       password: process.env['SEED_ADMIN_PASSWORD'] ?? 'Admin@12345',
     }),
   }).then(async (res) => {
-    const body = await res.json();
+    const body = (await res.json()) as Record<string, unknown>;
     expect(res.status).toBe(201);
-    const token = body.accessToken ?? body.access_token ?? body.token;
+    const token = body['accessToken'] ?? body['access_token'] ?? body['token'];
     expect(token).toBeTruthy();
-    return { token, headers: { Authorization: `Bearer ${token}` } };
+    return { headers: { Authorization: `Bearer ${String(token)}` } };
   });
 }
 
-async function autoAllocate(
+async function previewCsv(
   headers: Record<string, string>,
-  file: string,
-  filename: string,
-): Promise<AutoAllocateResult> {
-  const form = new FormData();
-  form.append('file', new Blob([new Uint8Array(bufferOf(file))], { type: 'application/octet-stream' }), filename);
-  const res = await fetch(`${base}/allocations/auto-allocate/xlsx`, {
+  csv: string,
+): Promise<PreviewResult> {
+  const res = await fetch(`${base}/allocations/import/preview/csv`, {
     method: 'POST',
     headers,
-    body: form,
+    body: multipart(Buffer.from(csv), 'students.csv', 'text/csv'),
   });
   const text = await res.text();
-  expect(res.status, text).toBe(200);
-  return JSON.parse(text);
+  expect(res.status, text).toBe(201);
+  return JSON.parse(text) as PreviewResult;
 }
 
-async function allocationReport(batchId: string, headers: Record<string, string>) {
-  const res = await fetch(`${base}/allocations/auto-allocate/report/xlsx?batchId=${batchId}`, {
+async function previewXlsx(
+  headers: Record<string, string>,
+  rows: Array<Record<string, unknown>>,
+): Promise<PreviewResult> {
+  const buf = await xlsxBuffer(rows);
+  const res = await fetch(`${base}/allocations/import/preview/xlsx`, {
+    method: 'POST',
     headers,
+    body: multipart(
+      buf,
+      'students.xlsx',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ),
   });
-  expect(res.status).toBe(200);
-  expect(res.headers.get('content-type')).toContain('spreadsheetml');
-  const buf = Buffer.from(await res.arrayBuffer());
-  return buf;
+  const text = await res.text();
+  expect(res.status, text).toBe(201);
+  return JSON.parse(text) as PreviewResult;
 }
 
-async function resetDb() {
+async function confirm(
+  headers: Record<string, string>,
+  batchId: string,
+): Promise<ConfirmResult> {
+  const res = await fetch(`${base}/allocations/import/confirm`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ batchId }),
+  });
+  const text = await res.text();
+  expect(res.status, text).toBe(201);
+  return JSON.parse(text) as ConfirmResult;
+}
+
+/** Insert a registered student directly (registration is a separate operation). */
+async function registerStudent(input: {
+  studentId: string;
+  fullName: string;
+  gender: 'MALE' | 'FEMALE';
+  yearOfStudy?: number;
+  eligible?: boolean;
+  accessibilityRequired?: boolean;
+  specialAccommodation?: string | null;
+  isReturning?: boolean;
+  departmentId?: string;
+}): Promise<void> {
+  const dept = await runSql(`SELECT id FROM departments ORDER BY code LIMIT 1`);
+  const year = await runSql(
+    `SELECT id FROM academic_years ORDER BY is_current DESC, start_date DESC LIMIT 1`,
+  );
+  const departmentId = input.departmentId ?? String(dept[0]['id']);
+  const academicYearId = String(year[0]['id']);
+  await runSql(
+    `INSERT INTO students
+       (student_id, full_name, department_id, academic_year_id, year_of_study, gender,
+        eligible_for_allocation, accessibility_required, special_accommodation,
+        is_returning_student)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      input.studentId,
+      input.fullName,
+      departmentId,
+      academicYearId,
+      input.yearOfStudy ?? 1,
+      input.gender,
+      input.eligible ?? true,
+      input.accessibilityRequired ?? false,
+      input.specialAccommodation ?? null,
+      input.isReturning ?? false,
+    ],
+  );
+}
+
+async function resetDb(): Promise<void> {
+  await runSql(`DELETE FROM transfer_requests`);
   await runSql(`DELETE FROM allocations`);
+  await runSql(`DELETE FROM allocation_batches`);
   await runSql(`DELETE FROM students`);
   await runSql(`UPDATE beds SET status = 'AVAILABLE'`);
+  await runSql(`UPDATE buildings SET gender = NULL, is_active = TRUE`);
+  await runSql(`UPDATE rooms SET is_active = TRUE, gender_restriction = NULL`);
   await runSql(`TRUNCATE audit_logs CASCADE`);
 }
 
-function rowsFromCsv(text: string): Array<Record<string, string>> {
-  return parse(text, { columns: true, skip_empty_lines: true }) as Array<Record<string, string>>;
+async function bedCapacity(): Promise<number> {
+  const rows = await runSql(`SELECT COUNT(*)::int AS c FROM beds`);
+  return Number(rows[0]['c']);
 }
 
-function xlsxBuffer(_name: string, rows: Array<Record<string, unknown>>): Buffer {
-  const ExcelJS = require('exceljs');
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Students');
-  ws.addRow(Object.keys(rows[0]));
-  for (const row of rows) ws.addRow(Object.values(row));
-  return wb.xlsx.writeBuffer() as unknown as Buffer;
-}
-
-describe('auto allocation from Excel', () => {
+describe('student allocation system', () => {
   beforeAll(async () => {
     process.env['DATABASE_URL'] = process.env['DATABASE_URL'] ?? '';
     await connectDbClient();
+    await restoreAccommodationFixtures();
 
     const { AppModule } = await import('../src/app.module.js');
     const { NestFactory } = await import('@nestjs/core');
@@ -139,63 +228,119 @@ describe('auto allocation from Excel', () => {
     await resetDb();
   });
 
-  it('registers and allocates a mixed-gender Excel file with gender restrictions and capacity', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
+  it('allocates registered students from a CSV preview and confirms atomically', async () => {
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-1001', fullName: 'Abebe Kebede', gender: 'MALE', yearOfStudy: 2 });
+    await registerStudent({ studentId: 'STU-1002', fullName: 'Birtukan Seyoum', gender: 'FEMALE', yearOfStudy: 3 });
+    await registerStudent({ studentId: 'STU-1003', fullName: 'Chala Bekele', gender: 'MALE', yearOfStudy: 1 });
 
-    const csv = csvText(
-        [
-        ['student_id', 'full_name', 'gender', 'email', 'phone', 'department', 'year_of_study'],
-        ['STU-T1', 'Male Student One', 'MALE', 'm1@t.edu', '111', 'CS', '1'],
-        ['STU-T2', 'Female Student One', 'FEMALE', 'f1@t.edu', '112', 'CS', '1'],
-        ['STU-T3', 'Male Student Two', 'MALE', 'm2@t.edu', '113', 'CS', '1'],
-        ['STU-T4', 'Female Student Two', 'FEMALE', 'f2@t.edu', '114', 'CS', '1'],
-        ['STU-T5', 'Male Student Three', 'MALE', 'm3@t.edu', '115', 'CS', '1'],
-      ] as unknown as Array<Record<string, unknown>>,
+    const csv = csvText([
+      { 'Student ID': 'STU-1001', 'Full Name': 'Abebe Kebede', Gender: 'MALE', Department: 'CS', 'Academic Year': 2 },
+      { 'Student ID': 'STU-1002', 'Full Name': 'Birtukan Seyoum', Gender: 'FEMALE', Department: 'CS', 'Academic Year': 3 },
+      { 'Student ID': 'STU-1003', 'Full Name': 'Chala Bekele', Gender: 'MALE', Department: 'CS', 'Academic Year': 1 },
+    ]);
+
+    const preview = await previewCsv(headers, csv);
+    expect(preview.totalRows).toBe(3);
+    expect(preview.registeredStudents).toBe(3);
+    expect(preview.invalidRows).toBe(0);
+    expect(preview.previewAllocated).toBe(3);
+
+    // Preview must not write any allocation or change bed status.
+    const beforeConfirm = await runSql(`SELECT COUNT(*)::int AS c FROM allocations`);
+    expect(Number(beforeConfirm[0]['c'])).toBe(0);
+
+    const confirmed = await confirm(headers, preview.batchId);
+    expect(confirmed.allocatedStudents).toBe(3);
+    expect(confirmed.allocationFailures).toBe(0);
+
+    const allocations = await runSql(
+      `SELECT a.id, a.status, bd.status AS bed_status
+       FROM allocations a INNER JOIN beds bd ON bd.id = a.bed_id
+       WHERE a.status = 'ACTIVE'`,
     );
-    const res = await fetch(`${base}/allocations/auto-allocate/csv`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'text/csv' },
-      body: new Blob([csv], { type: 'text/csv' }),
-    });
-    if (process.env.DBG) console.error('STATUS', res.status, await res.clone().text(), csv.length, res.request.headers.get('content-type'));
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as AutoAllocateResult;
+    expect(allocations.length).toBe(3);
+    for (const row of allocations) expect(row['bed_status']).toBe('OCCUPIED');
 
-    expect(body.totalStudents).toBe(5);
-    expect(body.registeredStudents).toBe(5);
-    expect(body.allocatedStudents).toBe(5);
-    expect(body.awaitingAllocation).toBe(0);
-    expect(body.invalidRows).toBe(0);
-    expect(body.allocationFailures).toBe(0);
+    // No duplicate active allocation per student or per bed.
+    const dupStudents = await runSql(
+      `SELECT student_id, COUNT(*)::int AS c FROM allocations WHERE status='ACTIVE' GROUP BY student_id HAVING COUNT(*) > 1`,
+    );
+    expect(dupStudents.length).toBe(0);
+    const dupBeds = await runSql(
+      `SELECT bed_id, COUNT(*)::int AS c FROM allocations WHERE status='ACTIVE' GROUP BY bed_id HAVING COUNT(*) > 1`,
+    );
+    expect(dupBeds.length).toBe(0);
+  });
 
-    const maleReport = body.report.filter((r) => r.gender === 'MALE');
-    const femaleReport = body.report.filter((r) => r.gender === 'FEMALE');
-    for (const row of maleReport) {
-      expect(row.building).toBeTruthy();
-      expect(row.room).toBeTruthy();
-      expect(row.bed).toBeTruthy();
-    }
-    for (const row of femaleReport) {
-      expect(row.building).toBeTruthy();
-    }
+  it('does not create students that are not registered', async () => {
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-2001', fullName: 'Registered Student', gender: 'MALE' });
 
-    // No female student in a male-only building.
-    for (const row of femaleReport) {
-      const b = await runSql(
-        `SELECT b.gender FROM allocations a
-         INNER JOIN beds bd ON bd.id = a.bed_id
-         INNER JOIN rooms r ON r.id = bd.room_id
-         INNER JOIN floors f ON f.id = r.floor_id
-         INNER JOIN buildings b ON b.id = f.building_id
-         WHERE a.id = (SELECT id FROM allocations WHERE student_id = (SELECT id FROM students WHERE student_id = $1) AND status='ACTIVE' LIMIT 1)`,
-        [row.studentId],
-      );
-      const buildingGender = b[0]?.['gender'] ?? null;
-      expect(buildingGender === null || buildingGender === 'FEMALE').toBe(true);
-    }
+    const csv = csvText([
+      { 'Student ID': 'STU-2001', 'Full Name': 'Registered Student', Gender: 'MALE' },
+      { 'Student ID': 'STU-9999', 'Full Name': 'Ghost Student', Gender: 'FEMALE' },
+    ]);
+    const preview = await previewCsv(headers, csv);
+    expect(preview.registeredStudents).toBe(1);
+    expect(preview.invalidRows).toBe(1);
+    const ghost = preview.report.find((r) => r.studentId === 'STU-9999');
+    expect(ghost?.registrationStatus).toBe('INVALID');
+    expect(ghost?.error).toMatch(/not registered/i);
 
-    // Room capacity respected: at most capacity beds per room across active allocations.
+    await confirm(headers, preview.batchId);
+    const students = await runSql(`SELECT COUNT(*)::int AS c FROM students WHERE student_id = 'STU-9999'`);
+    expect(Number(students[0]['c'])).toBe(0);
+  });
+
+  it('detects duplicate Student IDs within the file', async () => {
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-3001', fullName: 'First', gender: 'MALE' });
+
+    const csv = csvText([
+      { 'Student ID': 'STU-3001', 'Full Name': 'First', Gender: 'MALE' },
+      { 'Student ID': 'STU-3001', 'Full Name': 'First Again', Gender: 'MALE' },
+    ]);
+    const preview = await previewCsv(headers, csv);
+    expect(preview.duplicateRows).toBe(1);
+    const dup = preview.report.find((r) => r.allocationStatus === 'DUPLICATE_IN_FILE');
+    expect(dup).toBeTruthy();
+    expect(preview.previewAllocated).toBe(1);
+  });
+
+  it('rejects ineligible students and reports the reason', async () => {
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-4001', fullName: 'Ineligible', gender: 'MALE', eligible: false });
+
+    const csv = csvText([
+      { 'Student ID': 'STU-4001', 'Full Name': 'Ineligible', Gender: 'MALE' },
+    ]);
+    const preview = await previewCsv(headers, csv);
+    expect(preview.previewAllocated).toBe(0);
+    const row = preview.report[0];
+    expect(row.allocationStatus).toBe('INELIGIBLE');
+    expect(row.error).toBeTruthy();
+  });
+
+  it('respects gender restrictions and room capacity', async () => {
+    const { headers } = await loginAsAdmin();
+    // Make every building male-only for this test.
+    await runSql(`UPDATE buildings SET gender = 'MALE'`);
+    await registerStudent({ studentId: 'STU-5001', fullName: 'Male Student', gender: 'MALE' });
+    await registerStudent({ studentId: 'STU-5002', fullName: 'Female Student', gender: 'FEMALE' });
+
+    const csv = csvText([
+      { 'Student ID': 'STU-5001', 'Full Name': 'Male Student', Gender: 'MALE' },
+      { 'Student ID': 'STU-5002', 'Full Name': 'Female Student', Gender: 'FEMALE' },
+    ]);
+    const preview = await previewCsv(headers, csv);
+    const male = preview.report.find((r) => r.studentId === 'STU-5001');
+    const female = preview.report.find((r) => r.studentId === 'STU-5002');
+    expect(male?.allocationStatus).toBe('ALLOCATED');
+    expect(female?.allocationStatus).toBe('NO_BED_AVAILABLE');
+    expect(female?.error).toMatch(/Gender mismatch/i);
+
+    await confirm(headers, preview.batchId);
     const roomUsage = await runSql(
       `SELECT bd.room_id, COUNT(*)::int AS used, r.capacity
        FROM allocations a
@@ -207,315 +352,148 @@ describe('auto allocation from Excel', () => {
     for (const row of roomUsage) {
       expect(Number(row['used'])).toBeLessThanOrEqual(Number(row['capacity']));
     }
-
-    // Beds occupied and unique.
-    const occupied = await runSql(`SELECT COUNT(*)::int AS c FROM beds WHERE status = 'OCCUPIED'`);
-    expect(Number(occupied[0]['c'])).toBe(5);
-    const distinctBeds = await runSql(
-      `SELECT COUNT(DISTINCT bed_id)::int AS c FROM allocations WHERE status = 'ACTIVE'`,
-    );
-    expect(Number(distinctBeds[0]['c'])).toBe(5);
-
-    const xlsx = await allocationReport(body.batchId, headers);
-    expect(xlsx.length).toBeGreaterThan(1000);
   });
 
-  it('rejects occupied beds and respects eligibility when beds run out (insufficient beds)', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
+  it('never allocates occupied or maintenance beds', async () => {
+    const { headers } = await loginAsAdmin();
+    await runSql(`UPDATE beds SET status = 'MAINTENANCE'`);
+    await registerStudent({ studentId: 'STU-6001', fullName: 'No Beds', gender: 'MALE' });
 
-    const csvRows: Array<Record<string, unknown>> = [
-      {
-        student_id: 'student_id',
-        full_name: 'full_name',
-        gender: 'gender',
-        email: 'email',
-        phone: 'phone',
-        department: 'department',
-        year_of_study: 'year_of_study',
-      },
-      ...Array.from({ length: 20 }, (_, i) => ({
-        student_id: `STU-M${i}`,
-        full_name: `Male ${i}`,
-        gender: 'MALE',
-        email: `m${i}@t.edu`,
-        phone: '1',
-        department: 'CS',
-        year_of_study: '1',
-      })),
-    ];
-    const csv = csvText(
-      csvRows);
-    const res = await fetch(`${base}/allocations/auto-allocate/csv`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'text/csv' },
-      body: new Blob([csv], { type: 'text/csv' }),
-    });
-    if (process.env.DBG) console.error('STATUS', res.status, await res.clone().text(), csv.length, res.request.headers.get('content-type'));
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as AutoAllocateResult;
-
-    const maleCapacity = await runSql(
-      `SELECT COUNT(*)::int AS c
-       FROM beds bd
-       INNER JOIN rooms r ON r.id = bd.room_id
-       INNER JOIN floors f ON f.id = r.floor_id
-       INNER JOIN buildings b ON b.id = f.building_id
-       WHERE b.gender IS NULL OR UPPER(b.gender) = 'MALE'`,
-    );
-    const capacity = Number(maleCapacity[0]['c']);
-
-    expect(body.allocatedStudents).toBe(capacity);
-    expect(body.awaitingAllocation).toBe(20 - capacity);
-    expect(body.invalidRows).toBe(0);
-    expect(body.registeredStudents).toBe(20);
-
-    const awaiting = body.report.filter((r) => r.allocationStatus === 'NO_BED_AVAILABLE');
-    expect(awaiting.length).toBe(20 - capacity);
-    for (const row of awaiting) {
-      expect(row.error).toMatch(/No available bed/i);
-    }
-
-    const studentCount = await runSql(`SELECT COUNT(*)::int AS c FROM students`);
-    expect(Number(studentCount[0]['c'])).toBe(20);
-    const activeAllocations = await runSql(
-      `SELECT COUNT(*)::int AS c FROM allocations WHERE status = 'ACTIVE'`,
-    );
-    expect(Number(activeAllocations[0]['c'])).toBe(capacity);
-  });
-
-  it('preserves existing allocations and never reuses an occupied bed', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
-
-    const csv = csvText(
-        [
-        ['student_id', 'full_name', 'gender', 'email', 'phone', 'department', 'year_of_study'],
-        ['STU-E1', 'Existing Male', 'MALE', 'e1@t.edu', '1', 'CS', '1'],
-      ] as unknown as Array<Record<string, unknown>>,
-    );
-    const first = await fetch(`${base}/allocations/auto-allocate/csv`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'text/csv' },
-      body: new Blob([csv], { type: 'text/csv' }),
-    });
-    if (process.env.DBG) console.error('STATUS', res.status, await res.clone().text(), csv.length, res.request.headers.get('content-type'));
-    const firstBody = (await first.json()) as AutoAllocateResult;
-    expect(firstBody.allocatedStudents).toBe(1);
-
-    const original = await runSql(
-      `SELECT a.id AS allocation_id, a.bed_id, bd.status AS bed_status
-       FROM allocations a
-       INNER JOIN beds bd ON bd.id = a.bed_id
-       WHERE a.status = 'ACTIVE'`,
-    );
-    expect(original.length).toBe(1);
-    const bedId = String(original[0]['bed_id']);
-
-    const csv2 = csvText(
-      [
-        ['student_id', 'full_name', 'gender', 'email', 'phone', 'department', 'year_of_study'],
-        ['STU-E1', 'Duplicate Existing', 'MALE', 'dup@t.edu', '1', 'CS', '1'],
-        ['STU-E2', 'New Male', 'MALE', 'e2@t.edu', '1', 'CS', '1'],
-      ],
-    );
-    const second = await fetch(`${base}/allocations/auto-allocate/csv`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'text/csv' },
-      body: new Blob([csv2], { type: 'text/csv' }),
-    });
-    const secondBody = (await second.json()) as AutoAllocateResult;
-
-    expect(secondBody.registeredStudents).toBe(1); // E1 duplicate, E2 new
-    expect(secondBody.allocatedStudents).toBe(1); // E1 duplicate-existing, E2 allocated
-    expect(secondBody.report[0].registrationStatus).toBe('DUPLICATE');
-    expect(secondBody.report[0].allocationStatus).toBe('DUPLICATE_EXISTING');
-    expect(secondBody.report[1].allocationStatus).toBe('ALLOCATED');
-
-    const after = await runSql(
-      `SELECT a.id AS allocation_id, a.bed_id, bd.status AS bed_status
-       FROM allocations a
-       INNER JOIN beds bd ON bd.id = a.bed_id
-       WHERE a.status = 'ACTIVE'`,
-    );
-    expect(after.length).toBe(2);
-    expect(after.some((r) => String(r['allocation_id']) === String(original[0]['allocation_id']))).toBe(true);
-    expect(after.some((r) => String(r['bed_id']) === bedId)).toBe(true);
-    const occupied = await runSql(`SELECT COUNT(*)::int AS c FROM beds WHERE status = 'OCCUPIED'`);
-    expect(Number(occupied[0]['c'])).toBe(2);
-  });
-
-  it('marks invalid rows without registering them', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
-
-    const csv = csvText(
-        [
-        ['student_id', 'full_name', 'gender', 'email', 'phone', 'department', 'year_of_study'],
-        ['STU-I1', 'Good Male', 'MALE', 'i1@t.edu', '1', 'CS', '1'],
-        ['STU-I2', 'Bad Gender', 'OTHER', 'i2@t.edu', '1', 'CS', '1'],
-        ['STU-I3', 'Bad Email', 'MALE', 'not-an-email', '1', 'CS', '1'],
-        ['STU-I4', 'Bad Year', 'MALE', 'i4@t.edu', '1', 'CS', '0'],
-        ['STU-I5', 'Bad Department', 'FEMALE', 'i5@t.edu', '1', 'NO_SUCH_DEPARTMENT', '1'],
-        ['', 'Missing Id', 'MALE', 'i6@t.edu', '1', 'CS', '1'],
-      ] as unknown as Array<Record<string, unknown>>,
-    );
-    const res = await fetch(`${base}/allocations/auto-allocate/csv`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'text/csv' },
-      body: new Blob([csv], { type: 'text/csv' }),
-    });
-    if (process.env.DBG) console.error('STATUS', res.status, await res.clone().text(), csv.length, res.request.headers.get('content-type'));
-    const body = (await res.json()) as AutoAllocateResult;
-
-    expect(body.totalStudents).toBe(6);
-    expect(body.invalidRows).toBe(5);
-    expect(body.registeredStudents).toBe(1);
-    expect(body.allocatedStudents).toBe(1);
-
-    const invalidIds = body.report.filter((r) => r.registrationStatus === 'INVALID').map((r) => r.rowNumber);
-    expect(invalidIds).toEqual([3, 4, 5, 6, 7]);
-
-    const studentCount = await runSql(`SELECT COUNT(*)::int AS c FROM students`);
-    expect(Number(studentCount[0]['c'])).toBe(1);
+    const csv = csvText([{ 'Student ID': 'STU-6001', 'Full Name': 'No Beds', Gender: 'MALE' }]);
+    const preview = await previewCsv(headers, csv);
+    expect(preview.previewAllocated).toBe(0);
+    expect(preview.report[0].allocationStatus).toBe('NO_BED_AVAILABLE');
   });
 
   it('rejects missing required columns with 400', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
-    const csv = 'foo,bar\n1,2\n';
-    const res = await fetch(`${base}/allocations/auto-allocate/csv`, {
+    const { headers } = await loginAsAdmin();
+    const res = await fetch(`${base}/allocations/import/preview/csv`, {
       method: 'POST',
-      headers: { ...headers, 'Content-Type': 'text/csv' },
-      body: new Blob([csv], { type: 'text/csv' }),
+      headers,
+      body: multipart(Buffer.from('foo,bar\n1,2\n'), 'bad.csv', 'text/csv'),
     });
-    if (process.env.DBG) console.error('STATUS', res.status, await res.clone().text(), csv.length, res.request.headers.get('content-type'));
     expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(String(body.message)).toMatch(/Missing required columns/);
-  });
-
-  it('handles concurrent imports without duplicate active allocations or lost beds', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
-
-    const csvRows: Array<Record<string, unknown>> = [
-      {
-        student_id: 'student_id',
-        full_name: 'full_name',
-        gender: 'gender',
-        email: 'email',
-        phone: 'phone',
-        department: 'department',
-        year_of_study: 'year_of_study',
-      },
-      ...Array.from({ length: 40 }, (_, i) => ({
-        student_id: `STU-C${i}`,
-        full_name: `Concurrent ${i}`,
-        gender: i % 2 === 0 ? 'MALE' : 'FEMALE',
-        email: `c${i}@t.edu`,
-        phone: '1',
-        department: 'CS',
-        year_of_study: '1',
-      })),
-    ];
-    const csv = csvText(
-      csvRows);
-
-    const share = Math.ceil(csvRows.length / 3);
-    const chunks = [
-      csvRows.slice(0, share),
-      csvRows.slice(share, share * 2),
-      csvRows.slice(share * 2),
-    ];
-
-    const responses = await Promise.all(
-      chunks.map((chunk, index) => {
-        const payload = csvText([csvRows[0], ...chunk] as unknown as Array<Record<string, unknown>>);
-        return fetch(`${base}/allocations/auto-allocate/csv`, {
-          method: 'POST',
-          headers: { ...headers, 'Content-Type': 'text/csv' },
-          body: payload,
-        }).then(async (r) => ({ index, status: r.status, body: await r.json() }));
-      }),
-    );
-
-    expect(responses.every((r) => r.status === 200)).toBe(true);
-
-    const totalAllocated = responses.reduce((sum, r) => sum + Number(r.body.allocatedStudents ?? 0), 0);
-    const totalAwaiting = responses.reduce((sum, r) => sum + Number(r.body.awaitingAllocation ?? 0), 0);
-    expect(totalAllocated + totalAwaiting).toBe(csvRows.length);
-
-    // No student is allocated twice, no bed is allocated twice.
-    const dupAllocations = await runSql(
-      `SELECT student_id, COUNT(*)::int AS c FROM allocations WHERE status = 'ACTIVE' GROUP BY student_id HAVING COUNT(*) > 1`,
-    );
-    expect(dupAllocations.length).toBe(0);
-
-    const bedUsage = await runSql(
-      `SELECT bed_id, COUNT(*)::int AS c FROM allocations WHERE status = 'ACTIVE' GROUP BY bed_id HAVING COUNT(*) > 1`,
-    );
-    expect(bedUsage.length).toBe(0);
-
-    // Every allocated bed is occupied and every occupied bed is allocated.
-    const occupiedCount = Number((await runSql(`SELECT COUNT(*)::int AS c FROM beds WHERE status='OCCUPIED'`))[0]['c']);
-    const allocationCount = Number((await runSql(`SELECT COUNT(*)::int AS c FROM allocations WHERE status='ACTIVE'`))[0]['c']);
-    expect(occupiedCount).toBe(allocationCount);
-
-    // Capacity never exceeded per room.
-    const overCapacity = await runSql(
-      `SELECT bd.room_id, COUNT(*)::int AS used, r.capacity
-       FROM allocations a
-       INNER JOIN beds bd ON bd.id = a.bed_id
-       INNER JOIN rooms r ON r.id = bd.room_id
-       WHERE a.status = 'ACTIVE'
-       GROUP BY bd.room_id, r.capacity HAVING COUNT(*) > r.capacity`,
-    );
-    expect(overCapacity.length).toBe(0);
-  });
-
-  it('ignores Building/Room/Bed columns and allocates without them', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
-
-    const csvRows = [
-      ['student_id', 'full_name', 'gender', 'email', 'phone', 'department', 'year_of_study', 'building', 'room_number', 'bed_number'],
-      ['STU-X1', 'No Beds In File', 'MALE', 'x1@t.edu', '1', 'CS', '1', 'BLDG-B', '101', 'BED-1'],
-    ];
-    const csv = csvText(
-      csvRows);
-    const res = await fetch(`${base}/allocations/auto-allocate/csv`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'text/csv' },
-      body: new Blob([csv], { type: 'text/csv' }),
-    });
-    if (process.env.DBG) console.error('STATUS', res.status, await res.clone().text(), csv.length, res.request.headers.get('content-type'));
-    const body = (await res.json()) as AutoAllocateResult;
-    expect(body.allocatedStudents).toBe(1);
-    // Allocation came from the DB, not the file (BLDG-B is female, so male goes elsewhere).
-    expect(body.report[0].building).not.toBe('BLDG-B');
+    const body = (await res.json()) as { message: string };
+    expect(String(body.message)).toMatch(/Missing required column/i);
   });
 
   it('supports Excel file input end-to-end', async () => {
-    await runSql(`UPDATE buildings SET gender = NULL`);
-    const { token, headers } = await loginAsAdmin();
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-7001', fullName: 'Excel Male', gender: 'MALE' });
+    await registerStudent({ studentId: 'STU-7002', fullName: 'Excel Female', gender: 'FEMALE' });
 
-    const rows = [
-      { student_id: 'STU-Y1', full_name: 'Excel Male', gender: 'MALE', email: 'y1@t.edu', phone: '1', department: 'CS', year_of_study: 1 },
-      { student_id: 'STU-Y2', full_name: 'Excel Female', gender: 'FEMALE', email: 'y2@t.edu', phone: '2', department: 'CS', year_of_study: 1 },
-    ];
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(xlsxBuffer('students.xlsx', rows))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'students.xlsx');
-    const res = await fetch(`${base}/allocations/auto-allocate/xlsx`, {
-      method: 'POST',
+    const preview = await previewXlsx(headers, [
+      { 'Student ID': 'STU-7001', 'Full Name': 'Excel Male', Gender: 'MALE', 'Academic Year': 1 },
+      { 'Student ID': 'STU-7002', 'Full Name': 'Excel Female', Gender: 'FEMALE', 'Academic Year': 1 },
+    ]);
+    expect(preview.registeredStudents).toBe(2);
+    expect(preview.previewAllocated).toBe(2);
+    const confirmed = await confirm(headers, preview.batchId);
+    expect(confirmed.allocatedStudents).toBe(2);
+  });
+
+  it('handles insufficient beds and reports NO_BED_AVAILABLE rows', async () => {
+    const { headers } = await loginAsAdmin();
+    const capacity = await bedCapacity();
+    const total = capacity + 3;
+    const rows: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < total; i++) {
+      const id = `STU-8${String(i).padStart(3, '0')}`;
+      await registerStudent({ studentId: id, fullName: `Student ${i}`, gender: 'MALE' });
+      rows.push({ 'Student ID': id, 'Full Name': `Student ${i}`, Gender: 'MALE' });
+    }
+    const preview = await previewCsv(headers, csvText(rows));
+    expect(preview.previewAllocated).toBe(capacity);
+    expect(preview.noBedAvailable).toBe(3);
+
+    const confirmed = await confirm(headers, preview.batchId);
+    expect(confirmed.allocatedStudents).toBe(capacity);
+    expect(confirmed.awaitingAllocation).toBe(3);
+  });
+
+  it('preserves existing allocations and flags already allocated students', async () => {
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-9001', fullName: 'Existing', gender: 'MALE' });
+    await registerStudent({ studentId: 'STU-9002', fullName: 'New One', gender: 'MALE' });
+
+    const first = await previewCsv(
       headers,
-      body: form,
-    });
+      csvText([{ 'Student ID': 'STU-9001', 'Full Name': 'Existing', Gender: 'MALE' }]),
+    );
+    await confirm(headers, first.batchId);
+
+    const second = await previewCsv(
+      headers,
+      csvText([
+        { 'Student ID': 'STU-9001', 'Full Name': 'Existing', Gender: 'MALE' },
+        { 'Student ID': 'STU-9002', 'Full Name': 'New One', Gender: 'MALE' },
+      ]),
+    );
+    const existing = second.report.find((r) => r.studentId === 'STU-9001');
+    const fresh = second.report.find((r) => r.studentId === 'STU-9002');
+    expect(existing?.allocationStatus).toBe('DUPLICATE_EXISTING');
+    expect(fresh?.allocationStatus).toBe('ALLOCATED');
+
+    await confirm(headers, second.batchId);
+    const active = await runSql(
+      `SELECT COUNT(*)::int AS c FROM allocations WHERE status = 'ACTIVE'`,
+    );
+    expect(Number(active[0]['c'])).toBe(2);
+  });
+
+  it('handles concurrent confirmations without double allocation', async () => {
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-C001', fullName: 'Concurrent One', gender: 'MALE' });
+    await registerStudent({ studentId: 'STU-C002', fullName: 'Concurrent Two', gender: 'MALE' });
+    const csv = csvText([
+      { 'Student ID': 'STU-C001', 'Full Name': 'Concurrent One', Gender: 'MALE' },
+      { 'Student ID': 'STU-C002', 'Full Name': 'Concurrent Two', Gender: 'MALE' },
+    ]);
+
+    const p1 = await previewCsv(headers, csv);
+    const p2 = await previewCsv(headers, csv);
+
+    const responses = await Promise.all([
+      fetch(`${base}/allocations/import/confirm`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId: p1.batchId }),
+      }).then((r) => r.json()),
+      fetch(`${base}/allocations/import/confirm`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId: p2.batchId }),
+      }).then((r) => r.json()),
+    ]);
+    void responses;
+
+    const dupStudents = await runSql(
+      `SELECT student_id, COUNT(*)::int AS c FROM allocations WHERE status='ACTIVE' GROUP BY student_id HAVING COUNT(*) > 1`,
+    );
+    expect(dupStudents.length).toBe(0);
+    const dupBeds = await runSql(
+      `SELECT bed_id, COUNT(*)::int AS c FROM allocations WHERE status='ACTIVE' GROUP BY bed_id HAVING COUNT(*) > 1`,
+    );
+    expect(dupBeds.length).toBe(0);
+    const occupied = Number((await runSql(`SELECT COUNT(*)::int AS c FROM beds WHERE status='OCCUPIED'`))[0]['c']);
+    const active = Number((await runSql(`SELECT COUNT(*)::int AS c FROM allocations WHERE status='ACTIVE'`))[0]['c']);
+    expect(occupied).toBe(active);
+  });
+
+  it('reports real dashboard statistics', async () => {
+    const { headers } = await loginAsAdmin();
+    await registerStudent({ studentId: 'STU-D001', fullName: 'Dash One', gender: 'MALE' });
+    await registerStudent({ studentId: 'STU-D002', fullName: 'Dash Two', gender: 'FEMALE' });
+    const csv = csvText([{ 'Student ID': 'STU-D001', 'Full Name': 'Dash One', Gender: 'MALE' }]);
+    const preview = await previewCsv(headers, csv);
+    await confirm(headers, preview.batchId);
+
+    const res = await fetch(`${base}/allocations/stats/dashboard`, { headers });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as AutoAllocateResult;
-    expect(body.totalStudents).toBe(2);
-    expect(body.registeredStudents).toBe(2);
-    expect(body.allocatedStudents).toBe(2);
-    expect(body.invalidRows).toBe(0);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body['totalStudents']).toBe(2);
+    expect(body['allocatedStudents']).toBe(1);
+    expect(body['availableBeds']).toBe((await bedCapacity()) - 1);
+    expect(Array.isArray(body['buildings'])).toBe(true);
   });
 });

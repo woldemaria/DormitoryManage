@@ -413,18 +413,53 @@ If the project uses SQL migration files, apply them in the documented order.
 Example:
 
 ```bash
-psql -U postgres -d dorm_management -f migrations/001_dorm_schema.sql
-psql -U postgres -d dorm_management -f migrations/002_dorm_modules.sql
+cd dorm-management-api
+for f in migrations/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"; done
+```
+
+Migration order (all verified on a fresh database; every file is idempotent):
+
+1. `001_dorm_schema.sql` — roles, users, departments, academic years, students, buildings, floors, rooms, beds, allocations, audit_logs
+2. `002_dorm_modules.sql` — attendance, leaves, maintenance, complaints, clearances, settings, announcements, notifications
+3. `003_allocation_unique.sql` — one-active-allocation unique indexes
+4. `004_supervisor_building_assignments.sql`, `005_proctor_building_assignments.sql`, `006_student_building_eligibility.sql` — assignment tables
+5. `007_allocation_system.sql` — allocation lifecycle, policy, batches, transfers, immutable audit
+6. `008_accommodation_assets.sql` — building/floor/room/bed fields, furniture inventory, maintenance workflow
+7. `009_attendance_lifecycle.sql` — attendance session lifecycle, officers, audit log
+
+Seed the database (roles, admin user, departments, academic years, buildings/rooms/beds):
+
+```bash
+npx tsx src/prisma/seed.ts
 ```
 
 Do not rerun migrations blindly. Check which migrations have already been applied and whether they are safe to execute.
 
 If Prisma migrations are used, follow the existing Prisma migration workflow.
 
+#### Running a local PostgreSQL without sudo (dev)
+
+If `sudo` is unavailable and the system cluster is not running, a user-owned cluster on the default port works:
+
+```bash
+/usr/lib/postgresql/16/bin/initdb -D .pgenv-main/data -U postgres --auth=trust
+/usr/lib/postgresql/16/bin/pg_ctl -D .pgenv-main/data \
+  -o "-p 5432 -k /tmp -c listen_addresses=127.0.0.1" -l .pgenv-main/pg.log start
+/usr/lib/postgresql/16/bin/psql -h 127.0.0.1 -p 5432 -U postgres -c "CREATE DATABASE dorm_db;"
+```
+
+`.env` then uses `DATABASE_URL="postgresql://postgres:postgres@localhost:5432/dorm_db"`.
+
 ### 8.5 Start Backend
 
 ```bash
 npm run start:dev
+```
+
+Health check: `GET /` returns `Hello World!` (AppController). API docs: `/api/docs`.
+
+```bash
+curl http://localhost:3000/
 ```
 
 Build the backend:

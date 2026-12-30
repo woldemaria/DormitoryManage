@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 
 import '../../../core/network/api_client.dart';
 
+/// Summary model used by the dashboard quick-view. Values now come from the
+/// real backend (GET /allocations/stats/dashboard) instead of hardcoded data.
 class StudentAllocationItem {
   final String studentId;
   final String fullName;
@@ -21,6 +23,9 @@ class StudentAllocationItem {
   });
 }
 
+/// Dashboard summary controller. Kept for compatibility with the existing
+/// admin dashboard; the full allocation management controllers live in
+/// [AllocationManagementController].
 class AllocationController extends GetxController {
   final ApiClient? api;
   AllocationController({this.api});
@@ -28,36 +33,22 @@ class AllocationController extends GetxController {
   final isSubmitting = false.obs;
   final error = RxnString();
 
-  final totalStudents = 120.obs;
-  final allocatedCount = 100.obs;
-  final pendingCount = 20.obs;
+  // Real values loaded from the backend; start at 0 (never fake numbers).
+  final totalStudents = 0.obs;
+  final allocatedCount = 0.obs;
+  final pendingCount = 0.obs;
+  final availableBeds = 0.obs;
 
-  final selectedBuilding = 'Main Dormitory'.obs;
-  final selectedRoomType = 'Single Room'.obs;
-  final selectedAcademicYear = '2024/2025'.obs;
+  final selectedBuilding = ''.obs;
+  final selectedRoomType = ''.obs;
+  final selectedAcademicYear = ''.obs;
   final searchQuery = ''.obs;
 
   final selectedStudent = Rxn<StudentAllocationItem>();
-  final selectedRoom = 'Room 101 (Single)'.obs;
+  final selectedRoom = ''.obs;
   final notes = ''.obs;
 
-  final students = <StudentAllocationItem>[
-    const StudentAllocationItem(
-      studentId: 'STU-2024001',
-      fullName: 'Abebe Kebede',
-      department: 'Computer Science',
-      year: 2,
-      status: 'Not Allocated',
-    ),
-    const StudentAllocationItem(
-      studentId: 'STU-2024003',
-      fullName: 'Birtukan Seyoum',
-      department: 'Mechanical Eng.',
-      year: 3,
-      status: 'Already Allocated',
-      currentRoom: 'Room 101',
-    ),
-  ].obs;
+  final students = <StudentAllocationItem>[].obs;
 
   double get allocationRate => totalStudents.value == 0
       ? 0
@@ -76,27 +67,59 @@ class AllocationController extends GetxController {
         .toList();
   }
 
+  @override
+  void onInit() {
+    super.onInit();
+    loadSummary();
+  }
+
+  /// Pulls live statistics from the backend.
+  Future<void> loadSummary() async {
+    final client = api;
+    if (client == null) return;
+    error.value = null;
+    try {
+      final res = await client.dio.get('/allocations/stats/dashboard');
+      final data = res.data;
+      if (data is Map) {
+        totalStudents.value = _asInt(data['totalStudents']);
+        allocatedCount.value = _asInt(data['allocatedStudents']);
+        pendingCount.value = _asInt(data['unallocatedStudents']);
+        availableBeds.value = _asInt(data['availableBeds']);
+      }
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      error.value = body is Map && body['message'] != null
+          ? body['message'].toString()
+          : (e.message ?? 'Failed to load allocation summary');
+    } catch (e) {
+      error.value = e.toString();
+    }
+  }
+
   void selectStudent(StudentAllocationItem item) {
     selectedStudent.value = item;
     error.value = null;
   }
 
+  /// Allocates the selected student to the selected room via the real API.
+  /// The backend picks the first genuinely available bed in that room.
   Future<bool> confirmAllocationBackend() async {
     final current = selectedStudent.value;
     if (current == null) {
       error.value = 'Please select a student first';
       return false;
     }
-
-    if (api == null) {
-      confirmAllocation();
-      return true;
+    final client = api;
+    if (client == null) {
+      error.value = 'API client unavailable';
+      return false;
     }
 
     isSubmitting.value = true;
     error.value = null;
     try {
-      await api!.dio.post(
+      await client.dio.post(
         '/allocations',
         data: {
           'studentId': current.studentId,
@@ -107,7 +130,7 @@ class AllocationController extends GetxController {
           'notes': notes.value.trim(),
         },
       );
-      confirmAllocation();
+      await loadSummary();
       return true;
     } on DioException catch (e) {
       final body = e.response?.data;
@@ -126,29 +149,9 @@ class AllocationController extends GetxController {
     }
   }
 
-  void confirmAllocation() {
-    final current = selectedStudent.value;
-    if (current == null) return;
-    final idx = students.indexWhere((s) => s.studentId == current.studentId);
-    if (idx != -1) {
-      final updated = StudentAllocationItem(
-        studentId: current.studentId,
-        fullName: current.fullName,
-        department: current.department,
-        year: current.year,
-        status: 'Already Allocated',
-        currentRoom: selectedRoom.value.split(' ').take(2).join(' '),
-      );
-      students[idx] = updated;
-      selectedStudent.value = updated;
-      if (current.status != 'Already Allocated') {
-        allocatedCount.value += 1;
-        pendingCount.value = (pendingCount.value - 1).clamp(
-          0,
-          totalStudents.value,
-        );
-      }
-    }
-    Get.snackbar('Allocation', 'Room allocated for ${current.fullName}');
+  int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 }

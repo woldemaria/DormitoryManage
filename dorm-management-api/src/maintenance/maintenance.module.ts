@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
-import { MaintenanceController } from './maintenance.controller.js';
 import { MaintenanceService } from './maintenance.service.js';
+import { MaintenanceWorkflowController } from './maintenance-workflow.controller.js';
+import { MaintenanceWorkflowService } from './maintenance-workflow.service.js';
 
 @Module({
-  controllers: [MaintenanceController],
-  providers: [MaintenanceService],
-  exports: [MaintenanceService],
+  controllers: [MaintenanceWorkflowController],
+  providers: [MaintenanceService, MaintenanceWorkflowService],
+  exports: [MaintenanceService, MaintenanceWorkflowService],
 })
 export class MaintenanceModule {}

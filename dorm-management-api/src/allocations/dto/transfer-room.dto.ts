@@ -1,13 +1,21 @@
-import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 
 export class TransferRoomDto {
-  @IsUUID()
+  @IsString()
   studentId!: string;
 
-  @IsUUID()
+  @IsString()
   newBedId!: string;
 
   @IsOptional()
   @IsString()
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  transferRequestId?: string;
 }

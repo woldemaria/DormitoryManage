@@ -14,11 +14,15 @@ import 'core/storage/database_initializer.dart';
 import 'core/network/api_client.dart';
 import 'core/storage/local_db.dart';
 import 'modules/allocation/controllers/allocation_controller.dart';
+import 'modules/allocation/controllers/allocation_management_controller.dart';
+import 'modules/accommodations/controllers/accommodations_controller.dart';
+import 'modules/accommodations/views/building_dashboard_view.dart';
+import 'modules/accommodations/views/maintenance_management_view.dart';
 import 'modules/allocation/views/allocation_view.dart';
 import 'modules/announcements/controllers/announcements_controller.dart';
 import 'modules/announcements/views/announcements_view.dart';
-import 'modules/attendance/controllers/attendance_controller.dart';
-import 'modules/attendance/views/attendance_view.dart';
+import 'modules/attendance/lifecycle/attendance_lifecycle_controller.dart';
+import 'modules/attendance/lifecycle/attendance_dashboard_view.dart';
 import 'modules/audit/controllers/audit_logs_controller.dart';
 import 'modules/auth/controllers/auth_controller.dart';
 import 'modules/auth/views/login_view.dart';
@@ -139,7 +143,8 @@ class _MainShellState extends State<MainShell> {
   late final DepartmentsController _departmentsController;
   late final BuildingsController _buildingsController;
   late final RoomsController _roomsController;
-  late final AttendanceController _attendanceController;
+  late final AccommodationsController _accommodationsController;
+  late final AttendanceLifecycleController _attendanceLifecycleController;
   late final LeavesController _leavesController;
   late final MaintenanceController _maintenanceController;
   late final AnnouncementsController _announcementsController;
@@ -161,7 +166,11 @@ class _MainShellState extends State<MainShell> {
       return;
     }
 
-    _allocationController = Get.put(AllocationController());
+    _allocationController = Get.put(AllocationController(api: widget.apiClient));
+    Get.put(
+      AllocationManagementController(api: widget.apiClient),
+      permanent: true,
+    );
     _dashboardController = Get.put(
       AdminDashboardController(
         api: widget.apiClient,
@@ -177,8 +186,12 @@ class _MainShellState extends State<MainShell> {
     );
     _buildingsController = Get.put(BuildingsController(api: widget.apiClient));
     _roomsController = Get.put(RoomsController(api: widget.apiClient));
-    _attendanceController = Get.put(
-      AttendanceController(api: widget.apiClient),
+    _accommodationsController = Get.put(
+      AccommodationsController(api: widget.apiClient),
+    );
+    _attendanceLifecycleController = Get.put(
+      AttendanceLifecycleController(api: widget.apiClient),
+      permanent: true,
     );
     _leavesController = Get.put(LeavesController(api: widget.apiClient));
     _maintenanceController = Get.put(
@@ -226,19 +239,27 @@ class _MainShellState extends State<MainShell> {
         _openPage(DepartmentsView(controller: _departmentsController));
         break;
       case 'buildings':
-        _openPage(BuildingsView(controller: _buildingsController));
+        _openPage(
+          BuildingDashboardView(controller: _accommodationsController),
+        );
         break;
       case 'rooms':
-        _openPage(RoomsView(controller: _roomsController));
+        _openPage(
+          BuildingDashboardView(controller: _accommodationsController),
+        );
         break;
       case 'attendance':
-        _openPage(AttendanceView(controller: _attendanceController));
+        _openPage(
+          AttendanceDashboardView(controller: _attendanceLifecycleController),
+        );
         break;
       case 'leaves':
         _openPage(LeavesView(controller: _leavesController));
         break;
       case 'maintenance':
-        _openPage(MaintenanceView(controller: _maintenanceController));
+        _openPage(
+          MaintenanceManagementView(controller: _accommodationsController),
+        );
         break;
       case 'announcements':
         _openPage(AnnouncementsView(controller: _announcementsController));
@@ -290,8 +311,9 @@ class _MainShellState extends State<MainShell> {
                 _openPage(MaintenanceView(controller: _maintenanceController)),
             onOpenComplaints: () =>
                 _openPage(ComplaintsView(controller: _complaintsController)),
-            onOpenAttendance: () =>
-                _openPage(AttendanceView(controller: _attendanceController)),
+            onOpenAttendance: () => _openPage(
+              AttendanceDashboardView(controller: _attendanceLifecycleController),
+            ),
             onOpenMyRoom: () =>
                 _openPage(MyRoomAllocationView(apiClient: widget.apiClient)),
           );
@@ -413,7 +435,11 @@ class _MainShellState extends State<MainShell> {
                 title: const Text('8. Attendance'),
                 onTap: () {
                   Navigator.pop(context);
-                  _openPage(AttendanceView(controller: _attendanceController));
+                  _openPage(
+                    AttendanceDashboardView(
+                      controller: _attendanceLifecycleController,
+                    ),
+                  );
                 },
               ),
               ListTile(

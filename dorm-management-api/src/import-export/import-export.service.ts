@@ -41,9 +41,39 @@ export function parseCsvFile(buffer: Buffer): Array<Record<string, unknown>> {
   }
 }
 
+export function cellText(value: unknown): string {
+  if (value == null) return '';
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    if ('richText' in rec && Array.isArray(rec['richText'])) {
+      return (rec['richText'] as Array<{ text?: string }>)
+        .map((t) => t?.text ?? '')
+        .join('')
+        .trim();
+    }
+    if ('text' in rec && typeof rec['text'] === 'string') {
+      return rec['text'].trim();
+    }
+    if ('result' in rec) return cellText(rec['result']);
+    if ('hyperlink' in rec && typeof rec['hyperlink'] === 'string') {
+      return cellText(rec['text'] ?? rec['hyperlink']);
+    }
+    return String(value);
+  }
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? String(value) : String(value);
+  }
+  return String(value).trim();
+}
+
 export async function parseXlsxFile(buffer: Buffer): Promise<Array<Record<string, unknown>>> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  try {
+    await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  } catch {
+    throw new BadRequestException('Invalid Excel file format');
+  }
   const worksheet = workbook.worksheets[0];
   if (!worksheet) throw new BadRequestException('Empty workbook');
 
@@ -51,24 +81,35 @@ export async function parseXlsxFile(buffer: Buffer): Promise<Array<Record<string
   const rows: Array<Record<string, unknown>> = [];
   let headerRowFound = false;
 
-  worksheet.eachRow((row, _rowNumber) => {
+  // Iterate rows by index so empty leading rows and column offsets are kept
+  // aligned (row.eachCell skips empty cells and shifts subsequent columns).
+  for (let rowIndex = 1; rowIndex <= worksheet.rowCount; rowIndex++) {
+    const row = worksheet.getRow(rowIndex);
     const values: unknown[] = [];
-    row.eachCell((cell) => {
-      values.push(cell.value);
-    });
+    for (let colIndex = 1; colIndex <= row.cellCount; colIndex++) {
+      values.push(row.getCell(colIndex).value);
+    }
 
     if (!headerRowFound) {
-      headers.push(...(values.filter((v) => v != null) as string[]));
+      const candidate = values.map((v) => cellText(v));
+      if (candidate.every((v) => v === '')) continue;
+      candidate.forEach((v, i) => {
+        if (i >= headers.length) headers.push(v);
+      });
       headerRowFound = true;
-      return;
+      continue;
     }
+
+    const cells = values.map((v) => cellText(v));
+    if (cells.every((v) => v === '')) continue;
 
     const obj: Record<string, unknown> = {};
     headers.forEach((h, i) => {
-      obj[h] = values[i] ?? null;
+      if (!h) return;
+      obj[h] = cells[i] ?? '';
     });
     rows.push(obj);
-  });
+  }
 
   if (!headerRowFound) throw new BadRequestException('No header row found');
   return rows;
